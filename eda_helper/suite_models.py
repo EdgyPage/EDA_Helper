@@ -90,7 +90,7 @@ from __future__ import annotations
 import itertools
 import math
 import warnings
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from functools import partial
@@ -149,7 +149,7 @@ from .survival import (COX_TIES, Durations, calibration_of, concordance_of, kapl
 from .suite_transforms import (PowerLambda, residual_box_cox_lambda, smeared_means,
                                straightened_values_of)
 from .text import number_text, percent_text
-from .wording import count_of, joined_as_list
+from .wording import count_of, joined_as_list, noun_of_list
 
 # The step a Lineage entry of pooled levels names.
 STEP = "models"
@@ -226,6 +226,8 @@ CALIBRATION_FOLD = "calibration fold"
 PREDICT_ROWS = 100_000
 # The equal-count bins of a calibration curve.
 CALIBRATION_BINS = 10
+# A measure this near 0, as a share of its scale, is rounding (`zero_where_rounding`).
+ROUNDING = 1e-12
 # A yes/no Target's row is predicted yes where its chance of a yes is at least this: the most
 # likely class. Setting it from what each kind of miss costs isn't done yet.
 YES_AT = 0.5
@@ -1020,19 +1022,20 @@ def fills_table_of(rows: ModelRows) -> pd.DataFrame:
 def complete_rows_sentence(rows: ModelRows) -> str:
     """What the models read, in a sentence a Report shows beside them: the rows of the
     Training and Validation parts holding every value, out of each part's rows, what was
-    filled to keep rows, and what was left out."""
+    filled to keep rows, and what was left out. A Predictor with a fill but no value missing on
+    those rows isn't named."""
     counts = rows.counts.set_index("part")
     part_counts = [f"{number_text(counts.at[part, 'complete'])} of "
                    f"{number_text(counts.at[part, 'rows'])} {part} rows"
                    for part in ("training", "validation")]
+    filled_columns = [fill.column for fill in rows.fills if rows.fill_rows[fill.column] > 0]
     present_words = "present"
-    if rows.fills:
+    if filled_columns:
         present_words = "present or filled"
     read = (f"The models read only rows with {rows.target} and the Unit key present and "
             f"every Predictor of every list {present_words}, so each list's models read the "
             f"same rows: {part_counts[0]} and {part_counts[1]}.")
-    if rows.fills:
-        filled_columns = [fill.column for fill in rows.fills]
+    if filled_columns:
         verb = "was"
         if len(filled_columns) > 1:
             verb = "were"
@@ -1169,9 +1172,10 @@ def fit_with_warnings(row: ModelRow, rows: ModelRows,
     library_warnings += _unestimated_sentences(row, rows, set_name, fit.aliased_terms)
     if (isinstance(fit.estimator, StreamedFit) and fit.estimator.standard_error_kind == "HC3"
             and np.isnan(fit.estimator.standard_errors).all()):
-        library_warnings.append(f"{row.title} on the {set_name} Predictors made predictions. "
-                                "One Training row fixes a coefficient, so HC3 standard errors "
-                                "and coefficient intervals are unavailable.")
+        library_warnings.append(f"{row.title} on the {noun_of_list('Predictors', set_name)}"
+                                " made predictions. One Training row fixes a coefficient, so "
+                                "HC3 standard errors and coefficient intervals are "
+                                "unavailable.")
     return fit, library_warnings
 
 
@@ -1237,8 +1241,8 @@ def _unestimated_sentences(row: ModelRow, rows: ModelRows, set_name: str,
     indicators = {fill.indicator for fill in rows.fills}
     filled = [term for term in aliased if term in indicators]
     generated = [term for term in aliased if term not in indicators]
-    opening = (f"{row.title} on the {set_name} Predictors could not estimate separate "
-               "coefficients")
+    opening = (f"{row.title} on the {noun_of_list('Predictors', set_name)} could not estimate "
+               "separate coefficients")
     sentences = []
     if filled:
         read = "the Training rows it read"
@@ -1248,8 +1252,8 @@ def _unestimated_sentences(row: ModelRow, rows: ModelRows, set_name: str,
                     f"{number_text(sample.population)}")
         sentences.append(f"{opening} for {_first_five_listed(filled)}, each marking the rows "
                          f"a fill gave a value. Each never varies on {read}, or repeats "
-                         "other terms there, so its coefficient is shown as 0 with blank "
-                         "standard errors.")
+                         "other terms there, so its coefficient and standard error are "
+                         "blank in the table of coefficients.")
     if generated:
         sentences.append(f"{opening} for {_first_five_listed(generated)}. On the Training rows "
                          "these generated terms repeat information already in the fit or "
@@ -1257,20 +1261,27 @@ def _unestimated_sentences(row: ModelRow, rows: ModelRows, set_name: str,
     return sentences
 
 
+def placeholder_zeros_of(coefficients: pd.DataFrame, unestimated: Sequence[str]
+                         ) -> pd.Series:
+    """Which rows of the table `coefficients` hold the 0 that stands for a term the fit
+    couldn't estimate, one of `unestimated`. Any other 0 is an estimate."""
+    return coefficients["term"].isin(unestimated) & (coefficients["coefficient"] == 0)
+
+
 def _failed_fit_sentence(row: ModelRow, set_name: str, reason: str) -> str:
     """The warning for a model that wasn't fitted, with its proposed alternative."""
-    return (f"{row.title} on the {set_name} Predictors wasn't fitted: {reason} Proposed "
-            f"instead: {row.alternative}")
+    return (f"{row.title} on the {noun_of_list('Predictors', set_name)} wasn't fitted: "
+            f"{reason} Proposed instead: {row.alternative}")
 
 
 def library_warning_sentence(row_name: str, set_name: str, warning_name: str) -> str:
     """The warning for a model its library warned about while fitting, such as a fit that
     stopped before it converged, with its proposed alternative."""
     row = model_row(row_name)
-    return (f"{row.title} on the {set_name} Predictors was fitted, but its library warned "
-            f"({warning_name}) while fitting it, often that the fit stopped before it "
-            f"converged, so read its coefficients and scores with care. Proposed instead: "
-            f"{row.alternative}")
+    return (f"{row.title} on the {noun_of_list('Predictors', set_name)} was fitted, but its "
+            f"library warned ({warning_name}) while fitting it, often that the fit stopped "
+            "before it converged, so read its coefficients and scores with care. Proposed "
+            f"instead: {row.alternative}")
 
 
 def model_name_of(row: str, set_name: str) -> str:
@@ -1890,7 +1901,9 @@ def quantile_model_of(row: str, rows: ModelRows, set_name: str,
     """A quantile regression as the coefficients table its fit made, one row per term in the
     design's order (`_terms_of`). `_quantile_model` builds it so after fitting; the Segments
     and Confirmation steps rebuild it so from the models step's table, with no fit. The table
-    keeps every digit, in memory and in a Checkpoint, so the predictions are the same."""
+    keeps every digit, in memory and in a Checkpoint, so the predictions are the same. The
+    saved table leaves a coefficient that couldn't be estimated blank, which predicts as 0."""
+    coefficients = coefficients.fillna({"coefficient": 0.0})
     return _sampled_model(row, rows, set_name, coefficients["coefficient"].to_numpy(),
                           coefficients, sample=rows.quantile_sample)
 
@@ -3417,16 +3430,39 @@ def number_statistics_of(actual: np.ndarray, predicted: np.ndarray, baseline: np
         if quantile_row:
             share = at_or_below / rows
         with np.errstate(invalid="ignore", divide="ignore"):
-            skill = 1 - absolute / baseline_absolute
             r_squared = 1 - squared / spread
         return error_measures(unit_counts) | {
-            "skill_against_baseline": np.where(baseline_absolute == 0, math.nan, skill),
+            "skill_against_baseline": _skill_of(absolute, baseline_absolute),
             "mean_absolute_error": absolute / rows,
             "root_mean_squared_error": np.sqrt(squared / rows),
             "r_squared": np.where(spread <= 0, math.nan, r_squared),
             "share_at_or_below": share}
 
     return statistics
+
+
+def _skill_of(misses: np.ndarray, baseline_misses: np.ndarray) -> np.ndarray:
+    """1 less the summed `misses` over the baseline's, on each resample: NaN where the
+    baseline misses nothing, and exactly 0 where only rounding parts the two."""
+    with np.errstate(invalid="ignore", divide="ignore"):
+        skill = 1 - misses / baseline_misses
+    return np.where(baseline_misses == 0, math.nan, zero_where_rounding(skill))
+
+
+def zero_where_rounding(values: np.ndarray, scale: float = 1.0) -> np.ndarray:
+    """`values`, exactly 0 where one is only rounding beside `scale`, such as the baseline's
+    skill against itself."""
+    return np.where(np.abs(values) < ROUNDING * scale, 0.0, values)
+
+
+def importances_without_rounding(importances: pd.DataFrame) -> pd.DataFrame:
+    """The table of permutation `importances`, each fall and interval end 0 where it is only
+    rounding beside the model's largest fall (or 1, where that is larger): the score didn't
+    move, as when the model never uses the Predictor."""
+    scale = max(1.0, importances["importance"].abs().max())
+    return importances.assign(**{
+        measure: zero_where_rounding(importances[measure].to_numpy(dtype=float), scale)
+        for measure in ("importance", "interval_low", "interval_high")})
 
 
 def class_statistics_of(codes: np.ndarray, chances: np.ndarray, predicted_classes: np.ndarray,
@@ -3472,9 +3508,7 @@ def class_statistics_of(codes: np.ndarray, chances: np.ndarray, predicted_classe
         with np.errstate(invalid="ignore", divide="ignore"):
             measures = {"precision": hits / predicted_as, "recall": hits / actually,
                         "f1": 2 * hits / (predicted_as + actually),
-                        "skill_against_baseline": 1 - misses / baseline_misses}
-        measures["skill_against_baseline"] = np.where(
-            baseline_misses == 0, math.nan, measures["skill_against_baseline"])
+                        "skill_against_baseline": _skill_of(misses, baseline_misses)}
         return error_measures(unit_counts) | measures | {
             "accuracy": right / rows,
             "balanced_accuracy": (recalls * present).sum(axis=1) / present.sum(axis=1),
@@ -3531,15 +3565,22 @@ def _weighted_mean_of(values: np.ndarray, weights: np.ndarray | None) -> float:
 
 def calibration_curve_of(actual: np.ndarray, chance: np.ndarray,
                          weights: np.ndarray | None = None) -> pd.DataFrame:
-    """A calibration curve: the rows cut into CALIBRATION_BINS bins of equal rows by their
-    predicted chance of yes, and in each its rows, its lowest and highest chance, the mean
+    """A calibration curve: the rows cut into CALIBRATION_BINS bins of about equal rows by
+    their predicted chance of yes, rows with the same chance always in one bin, so tied
+    chances can leave fewer bins; and in each its rows, its lowest and highest chance, the mean
     chance (`predicted_share`) and the share that were yes (`actual_share`). A model whose
     chances can be read as they stand has the two shares close in every bin. With `weights`,
     such as the Split's stratum weights, both shares are weighted means, so each bin's
-    shares are the real mix's; the bins still hold equal rows."""
+    shares are the real mix's; the bins still count rows as they are."""
     order = np.argsort(chance, kind="stable")
+    _, firsts, counts = np.unique(chance[order], return_index=True, return_counts=True)
+    # Tied rows all go to the bin their middle row falls in.
+    sizes = [len(tenth) for tenth in np.array_split(order, CALIBRATION_BINS)]
+    bin_of_place = np.repeat(np.arange(CALIBRATION_BINS), sizes)
+    bin_of_row = np.repeat(bin_of_place[firsts + (counts - 1) // 2], counts)
+    ends = np.flatnonzero(np.diff(bin_of_row)) + 1
     table = []
-    for number, in_bin in enumerate(np.array_split(order, CALIBRATION_BINS), start=1):
+    for number, in_bin in enumerate(np.split(order, ends), start=1):
         if len(in_bin) == 0:
             continue
         in_bin_weights = None
@@ -3992,8 +4033,9 @@ def overdispersion_check_of(rows: ModelRows, fits: ModelFits) -> dict[str, objec
     check = "counts spread wider than Poisson's"
     measure = "overdispersion α"
     if model_name_of("poisson", set_name) not in by_name:
-        reason = (f"Poisson regression on the {set_name} Predictors wasn't fitted (its "
-                  "warning says why), so the counts' spread couldn't be checked against it.")
+        reason = (f"Poisson regression on the {noun_of_list('Predictors', set_name)} wasn't "
+                  "fitted (its warning says why), so the counts' spread couldn't be checked "
+                  "against it.")
         return _unchecked_row(rows, "negative_binomial_regression", check=check,
                               measure=measure, reason=reason)
     spread = overdispersion_of(rows, by_name[model_name_of("poisson", set_name)])
@@ -4010,8 +4052,9 @@ def overdispersion_check_of(rows: ModelRows, fits: ModelFits) -> dict[str, objec
 def _overdispersion_reason(spread: Overdispersion, set_name: str, is_above_zero: bool,
                            proposed: bool, level: float) -> str:
     """Why the negative binomial model was or wasn't proposed, from the spread found."""
-    found = (f"Around Poisson regression on the {set_name} Predictors, the counts' variance "
-             f"is {number_text(spread.pearson_ratio)} times what Poisson's allows (the Pearson "
+    found = (f"Around Poisson regression on the {noun_of_list('Predictors', set_name)}, the "
+             f"counts' variance is {number_text(spread.pearson_ratio)} times what Poisson's "
+             "allows (the Pearson "
              f"ratio), and the overdispersion α, how much of the mean's square the variance "
              f"adds (0 for Poisson), is {number_text(spread.alpha)} ({level_text(level)} "
              "interval "
@@ -4133,8 +4176,9 @@ def bend_check_of(rows: ModelRows, scores: ModelScores) -> dict[str, object]:
     measure = "gradient boosting's skill against the baseline"
     if boosting.empty or straight.empty:
         straight_title = _title_inside_sentence(model_row(straight_row).title)
-        reason = (f"Gradient boosting or {straight_title} on the {set_name} Predictors wasn't "
-                  "scored, so they couldn't be compared.")
+        reason = (f"Gradient boosting or {straight_title} on the "
+                  f"{noun_of_list('Predictors', set_name)} wasn't scored, so they couldn't be "
+                  "compared.")
         return _unchecked_row(rows, "random_forest", check=check, measure=measure,
                               reason=reason)
     pairs = boosting.merge(straight, on="class", suffixes=("", "_straight"))

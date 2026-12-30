@@ -701,6 +701,20 @@ def test_each_fitted_model_says_whether_it_relied_on_the_predictor() -> None:
     assert len(said) == 5
 
 
+def test_a_fall_that_is_only_rounding_is_0_and_not_relied_on() -> None:
+    # A coefficient of exactly 0: shuffling its Predictor moves the score by rounding alone.
+    def read(fall: tuple[float, float, float]) -> predictor_record.RelianceReading:
+        return _by_name(_record(_lead_and_noise(), ["lead"], associated={"lead"}, reliance=[
+            _fit({"lead": (0.3, 0.1, 0.5), "noise_0": fall})]))["noise_0"].reliance[0]
+
+    exact, rounding = read((0.0, 0.0, 0.0)), read((0.0, -2.8e-14, 1.4e-14))
+    assert exact.state == "not relied on"
+    assert (rounding.state, rounding.sentence) == (exact.state, exact.sentence)
+    assert read((2e-15, 1e-15, 3e-15)).state == "not relied on"
+    # A small fall that isn't rounding is still open.
+    assert read((0.0, -2e-6, 2e-6)).state == "uncertain"
+
+
 def test_an_omitted_measurement_is_told_from_one_with_no_interval() -> None:
     omitted = predictor_record.ModelReliance(model="forest", predictors=("lead", "noise_0"),
                                              importances=None)

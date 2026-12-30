@@ -14,12 +14,15 @@ from .artifacts import artifact_id_of
 from .records import ArtifactData, Sample, StepResult
 from .refusals import Refused
 from .steps_explore import SEED, _table_artifact
+from .steps_explore_interactions import combinations_for
 from .steps_explore_model_rows import _filled_n_sentence_of, _weights_sentence_of
 from .suite_models import (
     ModelFits, ModelRows, ModelScores, complete_rows_sentence, elastic_net_inference_of,
-    model_checks_of, model_proposals_of, model_row, pooling_lineage_of,
+    model_checks_of, model_proposals_of, model_row, placeholder_zeros_of,
+    pooling_lineage_of,
 )
 from .text import number_text
+from .wording import joined_as_list
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -164,9 +167,15 @@ def _model_details_of(run_file: dict[str, object], rows: ModelRows, fits: ModelF
         result.artifacts.append(_table_artifact(
                 artifact_id_of("table:calibration", target, name),
                 f"Calibration of {name}", curve,
-                "Each band of predicted chances against the share of "
-                "yes in it, on the Validation part."))
+                calibration_caption_of("Validation")))
     return result
+
+
+def calibration_caption_of(part: str) -> str:
+    """The caption of a calibration curve's table on the part `part`."""
+    return ("Each bin of predicted chances against the share of yes in it, on the "
+            f"{part} part. Rows with the same chance are in one bin, so a model that gives "
+            "few different chances has fewer than ten bins.")
 
 
 def _model_warnings_table(target: str, warnings: list[str]) -> ArtifactData:
@@ -233,12 +242,13 @@ def _fit_tables_and_warnings_of(rows: ModelRows, fits: ModelFits
     warnings = []
     for fit in fits.fits:
         if fit.coefficients is not None:
+            table, blanks = _with_blanks(fit.coefficients, fit.aliased_terms, "Training")
             artifacts.append(_table_artifact(
                     artifact_id_of("table:coefficients", target, fit.name),
-                    f"{fit.name}'s coefficients for {target}", fit.coefficients,
+                    f"{fit.name}'s coefficients for {target}", table,
                     "Each term's coefficient with its standard error, p-value and "
                     f"{intervals.level_text(rows.level)} interval, fitted on the Training "
-                    "part."))
+                    f"part.{blanks}"))
         if fit.tree is not None:
             artifacts.append(_table_artifact(
                     artifact_id_of("table:tree", target, fit.name),
@@ -256,20 +266,38 @@ def _fit_tables_and_warnings_of(rows: ModelRows, fits: ModelFits
                     "The model, its scores and its place on the Leaderboard are unaffected, "
                     "so nothing needs to change.")
                 continue
+            unestimated = inference.loc[inference["standard_error"].isna(), "term"]
+            table, blanks = _with_blanks(inference, tuple(unestimated), "Validation")
             artifacts.append(_table_artifact(
                     artifact_id_of("table:elastic-net-intervals", target, fit.name),
-                    f"Intervals for the terms {fit.name} kept", inference,
+                    f"Intervals for the terms {fit.name} kept", table,
                     "The terms elastic net kept, refitted by least squares on "
                     "the Validation part, which played no part in picking "
-                    "them, with HC3 standard errors."))
+                    f"them, with HC3 standard errors.{blanks}"))
     return artifacts, warnings
+
+
+def _with_blanks(coefficients: pd.DataFrame, unestimated: tuple[str, ...], part: str
+                 ) -> tuple[pd.DataFrame, str]:
+    """The table `coefficients` with the 0 that stands for each of the `unestimated` terms a
+    fit on the `part` part couldn't estimate left blank, and the sentence that says why, to
+    follow its caption; the table as it is and "" where it holds none."""
+    blank = placeholder_zeros_of(coefficients, unestimated)
+    if not blank.any():
+        return coefficients, ""
+    terms = list(dict.fromkeys(coefficients.loc[blank, "term"]))
+    table = coefficients.assign(coefficient=coefficients["coefficient"].mask(blank))
+    return table, (" A blank coefficient marks a term that couldn't be estimated: on the "
+                   f"{part} rows the fit read, it either never varies, or repeats what other "
+                   "terms say. Read it as no estimate, not as 0. Blank here: "
+                   f"{joined_as_list(terms)}.")
 
 
 def _combination_artifacts(run_file: dict[str, object], target: str,
                            fits: ModelFits) -> list[ArtifactData]:
     """The pairs of columns a shallow tree splits on one below the other, as candidates for a
-    combination, each marked where the Run file already combines them."""
-    combined = [set(entry["columns"]) for entry in run_file["combinations"]]
+    combination, each marked where the Run file already combines them for `target`."""
+    combined = [set(entry["columns"]) for entry in combinations_for(run_file, target)]
     rows = []
     for fit in fits.fits:
         for first, second in fit.split_pairs:
@@ -282,4 +310,5 @@ def _combination_artifacts(run_file: dict[str, object], target: str,
             f"Pairs of {target}'s Predictors a tree splits on together",
             pd.DataFrame(rows),
             "Each pair a shallow tree splits on one below the other: a candidate for a "
-            "combination in the Run file's combinations.")]
+            "combination in the Run file's combinations. already_combined is True where the "
+            f"Run file combines the pair for {target}.")]

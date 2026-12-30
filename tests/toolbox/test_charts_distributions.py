@@ -837,7 +837,7 @@ def test_a_tiny_heatmap_effect_has_no_extra_sign_before_the_bound() -> None:
                             "n": 100, "note": ""}])
     chart = charts.association_heatmap_chart(matrix, "graph:associations", drawn_for=DRAWN_FOR)
     for cell in marks(drawn(chart), "rect", "cell"):
-        assert "Spearman rho above −0.001" in tooltip(cell)
+        assert f"Spearman rho {MINUS}0.0008, 95% interval" in tooltip(cell)
 
 
 # --- What a Source line counts ----------------------------------------------------------------

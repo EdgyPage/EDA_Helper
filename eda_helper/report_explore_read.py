@@ -77,7 +77,7 @@ def _eligible_html(profile: dict[str, object]) -> str:
         return ("<p>This run did not record how many Training rows were eligible for "
                 f"{target}.</p>")
     return (f"<p>EDA for {target} used {count_of(eligible, 'eligible Training row')}: "
-            "the Training rows Prepare's check didn't leave out.</p>")
+            "the Training rows the Split kept.</p>")
 
 
 def _transforms_html(profile: dict[str, object]) -> str:

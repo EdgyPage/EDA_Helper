@@ -17,7 +17,7 @@ Derived set, `links-<dataset>-<n>`, and `record:links-<dataset>` says what each 
 
 from __future__ import annotations
 
-from collections.abc import Container
+from collections.abc import Container, Iterable
 from dataclasses import asdict, dataclass, field, replace
 from itertools import chain
 from pathlib import Path
@@ -196,6 +196,8 @@ def _number_graph_fit(study_folder: Path, profiles: list[dict[str, object]],
         for name in [item["target"], *item["predictors"]]:
             if item["types"][name] in MEASURE_TYPES:
                 sources[name] = item["column_sources"][name]
+    fitted_once = _own_transforms_among(sources, profiles)
+    sources = {name: source for name, source in sources.items() if name not in fitted_once}
     unit = profile["split_unit"]
     split_names = [PART_COLUMN, LEFT_OUT_COLUMN]
     if unit is not None:
@@ -205,6 +207,7 @@ def _number_graph_fit(study_folder: Path, profiles: list[dict[str, object]],
     training = np.flatnonzero(eligible_part_rows(split, TRAINING))
     units, _ = _rote_unit_codes(folder, profile, split, unit, len(split[PART_COLUMN]))
     data = {"dataset": dataset, "first_target": profile["target"], "column_sources": sources,
+            "fitted_once": fitted_once,
             "marked_left_out": int((split[PART_COLUMN] == TRAINING).sum()) - len(training)}
     rows = 0
     if units is None:
@@ -230,6 +233,28 @@ def _number_graph_fit(study_folder: Path, profiles: list[dict[str, object]],
         title=f"Gaussian graphical model for {dataset}",
         caption="Adjusted relationships between number columns on the Training sample.",
         n=rows, data=data)
+
+
+def _own_transforms_among(names: Iterable[str], profiles: list[dict[str, object]]
+                          ) -> dict[str, str]:
+    """Of `names`, each column to leave out of the number graph since its transform partner,
+    such as its own log, is among them too, with the partner kept. Every transform prepare
+    makes keeps or reverses the order, so on the graph's rank scale the two are one column.
+    A Target is kept before a Predictor, then the column as read before the one made."""
+    targets = {str(profile["target"]) for profile in profiles}
+    made: set[str] = set()
+    partners: dict[str, str] = {}
+    for profile in profiles:
+        made.update(profile["transform_changes"])
+        partners.update(profile["transforms"])
+    # The column to keep comes first; the sort leaves the rest in the order offered.
+    ordered = sorted(names, key=lambda name: (name not in targets, name in made))
+    left_out: dict[str, str] = {}
+    for name in ordered:
+        partner = partners.get(name)
+        if name not in left_out and partner in ordered:
+            left_out[partner] = name
+    return left_out
 
 
 def _number_graph_lineage(study_folder: Path, fit: ArtifactData,

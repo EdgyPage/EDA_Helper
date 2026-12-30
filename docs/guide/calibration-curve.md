@@ -7,11 +7,12 @@ Source checked: yes
 
 ## What it is
 
-A check of whether a model's chances can be read as they stand. The Validation rows are sorted
-by the chance of a yes the model gave them and cut into 10 bins of about equal rows. In each
-bin, the mean chance the model gave is set beside the share of rows that were yes. A model whose
-chances mean what they say has the two close in every bin: of the rows given about 30%, about
-30% were yes.
+A check of whether a model's chances can be read as they stand. The Validation rows are sorted by
+the chance of a yes the model gave them and cut into 10 bins of about equal rows. Rows given the
+same chance always share a bin, so a model that gives few different chances has fewer bins: the
+baseline, which gives every row one chance, has one. In each bin, the mean chance the model gave is
+set beside the share of rows that were yes. A model whose chances mean what they say has the two
+close in every bin: of the rows given about 30%, about 30% were yes.
 
 ## When the Toolbox runs or proposes it
 
@@ -26,11 +27,11 @@ after it. Both use the same real Validation rows.
 ## What it assumes, and how the Toolbox checks
 
 Enough rows in each bin for its share to settle: with a few hundred Validation rows, each bin's
-share moves by several points by chance alone. The table shows each bin's rows but no
-interval, so read a small bin with care. Each bin's two shares are weighted by the Split's stratum weights
-(`split_stratum_weight`), so they estimate the mix of strata in all the data even where the
-Split drew a small stratum into the Validation part beyond its share of all the data. The bins
-still hold about equal rows.
+share moves by several points by chance alone. The table shows each bin's rows but no interval, so
+read a small bin with care. Each bin's two shares are weighted by the Split's stratum weights
+(`split_stratum_weight`), so they estimate the mix of strata in all the data even where the Split
+drew a small stratum into the Validation part beyond its share of all the data. The bins themselves
+count rows unweighted.
 
 The check for repaired chances also fits the actual class on the log odds of the repaired
 chances. It estimates an intercept and slope, with intervals that resample whole Units.

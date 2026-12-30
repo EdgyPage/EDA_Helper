@@ -24,7 +24,8 @@ from .run_plan import BASELINE_ROW
 from .run_summary import NOT_KNOWN
 from .steps_explore import WITH_INTERACTIONS
 from .suite_models import (AT_LIMIT, BY_SOLVER, CALIBRATION_FOLD, CONVERGED, FINAL_FIT,
-                           NUMBER_TYPES, TUNING_FOLDS, model_row)
+                           NUMBER_TYPES, TUNING_FOLDS, importances_without_rounding, model_row,
+                           placeholder_zeros_of)
 from .suite_transforms import power_by_hand_text_of, power_text_of, transform_row
 from .text import number_text, signed_number_text
 from .wording import count_of, joined_as_list, sample_size_text
@@ -519,9 +520,12 @@ def _card_formula_html(data: dict[str, object], links: report.ReportLinks) -> st
         "interval_low": f"{level} interval low", "interval_high": f"{level} interval high"})
     if table[f"{level} interval low"].isna().any():
         sentences.append("An empty interval means it was unavailable for that coefficient.")
-        sentences.append("If the fit warning names a generated term that repeats information "
-                         "or never varies, its zero is a placeholder for an unavailable "
-                         "coefficient estimate.")
+    unestimated = placeholder_zeros_of(table, data.get("unestimated", []))
+    if unestimated.any():
+        table["coefficient"] = table["coefficient"].mask(unestimated)
+        sentences.append("An empty coefficient couldn't be estimated: its term never varies "
+                         "on the rows the fit read, or repeats what other terms say. The "
+                         "formula counts it as 0.")
     table["term"] = terms_text_of(table["term"])
     shown = page.data_table(table, p_value_columns=page.P_VALUE_COLUMNS)
     return (f"<p>Its formula, which rebuilds each prediction by hand: "
@@ -656,9 +660,10 @@ def _importance_interval_text(importances: dict[str, object], level: str) -> str
 
 def _importance_table(entries: list[dict[str, object]], links: report.ReportLinks,
                       change: str) -> pd.DataFrame:
-    """Name all members of a shuffled group and link their Lineage."""
+    """Name all members of a shuffled group and link their Lineage, a fall or an interval's
+    end 0 where it is only rounding."""
     rows = []
-    for entry in entries:
+    for entry in importances_without_rounding(pd.DataFrame(entries)).to_dict("records"):
         linked = [report.predictor_link(name) if name in links.predictors
                   else page.escaped_text(name) for name in entry["predictors"]]
         rows.append({"Predictor or group": page.HtmlCell(html=", ".join(linked)),

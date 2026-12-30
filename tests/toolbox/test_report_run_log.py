@@ -440,6 +440,22 @@ def test_a_pruning_answer_names_the_column_it_dropped_and_not_the_one_it_kept(tm
             'the columns to keep') in opening
 
 
+def test_a_pruned_column_is_said_to_leave_the_pruned_list_alone(tmp_path: Path) -> None:
+    # Accepting a pruning Proposal only makes the pruned list: the model picked can read the
+    # column all the same.
+    rows: list[LogRow] = []
+    record_action(rows, "proposal_accepted", by="person", step="collinearity", target="cost",
+                  parameters={"proposal": "prune:cost:depot,hub", "columns_dropped": ["hub"]},
+                  reason="The hub is where the depot is.")
+    opening = _opening_of(_published(tmp_path / "pruned", "explore", rows))
+    assert "pruned list" in opening
+    assert "can still read" in opening
+    # A column dropped from the dataset is left out of every model.
+    dropped = _opening_of(_published(tmp_path / "dropped", "prepare", prepare_rows()))
+    assert "fax_number" in dropped
+    assert "pruned list" not in dropped
+
+
 def test_a_dropped_column_has_the_toolbox_s_reason_beside_the_person_s_answer(
         tmp_path: Path) -> None:
     rows = prepare_rows()

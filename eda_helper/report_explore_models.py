@@ -52,7 +52,7 @@ from .steps_explore_model_sizes import SIZE_GROUPS, SMALLEST_LISTS
 from .steps_explore_model_time_to_event import HORIZON_CALIBRATION
 from .suite_models import BAYESIAN_NETWORK_ROW
 from .text import number_text, percent_text
-from .wording import count_of, level_words
+from .wording import count_of, level_words, noun_of_list
 
 
 # The Statistics guide entry on the fills a model reads, which the fills link once the guide
@@ -383,7 +383,7 @@ def _error_histogram(bins: ArtifactData, target: str, model: str, links: report.
                           rule=str(rows["bins"].iloc[0]))
     drawn = drawn_from(links, bins.id)
     chart = histogram_chart_of(
-        histogram, histogram.n, f"{model}'s errors",
+        histogram, histogram.n, f"error from {model}",
         artifact_id_of(SCORE_DETAIL_IDS[part_name.lower()].error_histogram, target, model),
         drawn_for=drawn,
         x_title=in_units_of(f"{target}'s actual less predicted value", target, drawn),
@@ -402,7 +402,7 @@ def _model_lists_html(links: report.ReportLinks, lineage: list[LineageEntry],
         return []
     shown = []
     for name, predictors in setup.data["predictor_sets"].items():
-        shown.append(f"<p>The {page.escaped_text(name)} models read "
+        shown.append(f"<p>The {page.escaped_text(noun_of_list('models', name))} read "
                      f"{count_of(len(predictors), 'Predictor')}:</p>")
         shown.append(model_predictors_html([str(column) for column in predictors],
                                            lineage, links))

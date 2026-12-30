@@ -451,6 +451,12 @@ def sentence_start(words: str) -> str:
     return words[:1].upper() + words[1:]
 
 
+def inside_sentence(words: str) -> str:
+    """`words` as they read inside a sentence: the first letter small, the rest as it was. Not
+    for words that open on a name, which keeps its capital."""
+    return words[:1].lower() + words[1:]
+
+
 def count_of(count: int, noun: str) -> str:
     """`count` and `noun`, plural unless the count is one, the count written with thousands
     separators: "1 Proposal", "0 Proposals", "12,345 rows". The one function that writes a
@@ -458,6 +464,14 @@ def count_of(count: int, noun: str) -> str:
     if count == 1:
         return f"1 {noun}"
     return f"{number_text(count)} {noun}s"
+
+
+def noun_of_list(noun: str, list_name: str) -> str:
+    """`noun`, of the list of Predictors `list_name`, as a sentence says it: "pruned models",
+    or "models with interactions"."""
+    if list_name.startswith("with "):
+        return f"{noun} {list_name}"
+    return f"{list_name} {noun}"
 
 
 def they_are(count: int) -> str:

@@ -317,7 +317,8 @@ def _smallest_lists_tables(found: _SearchRows, by_cycle: list[list[dict[str, obj
         "resamples; all are 0 where the best list is the smallest too. The table also gives "
         "the best loss plus one standard error (cutoff_loss in the Data packet) and what to "
         "write in suite.pin to have the smallest list (pin there). The smallest list is shown "
-        "beside the best and is never picked.")
+        "beside the best and is never picked. Fits with interactions are not in this table, so "
+        "a model's fit with them can score better than its best list here.")
     if len(found.training) > search.STAGE_TRAINING_ROWS:
         caption = (f"{caption} The search's fits on each list read a sample of "
                    f"{number_text(search.STAGE_TRAINING_ROWS)} Training rows and the plain "

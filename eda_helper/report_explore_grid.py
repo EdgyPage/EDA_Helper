@@ -389,7 +389,7 @@ def _number_graph_html(fit: ArtifactData, links: report.ReportLinks) -> str:
     sample = _number_graph_sample_html(data, fit.n)
     if data["why_not_fitted"] is not None:
         why = page.escaped_text(data["why_not_fitted"])
-        return f"<p>{title}. {why} {sample} {source}</p>"
+        return f"<p>{title}. {why} {sample}{_fitted_once_html(data, links)} {source}</p>"
     columns = data["columns"]
     sources = data["column_sources"]
     datasets = list(dict.fromkeys([data["dataset"], *(sources[name] for name in columns)]))
@@ -406,7 +406,8 @@ def _number_graph_html(fit: ArtifactData, links: report.ReportLinks) -> str:
     return (f"<p>{title}. It uses the number Targets and kept number Predictors across all "
             "Targets that use this Clean dataset. Each arc joins two columns estimated to "
             "be related once every other "
-            f"number column is adjusted for. Columns fitted: {fitted}.</p>"
+            f"number column is adjusted for. Columns fitted: {fitted}."
+            f"{_fitted_once_html(data, links)}</p>"
             f"{add_figure(chart, links, sources=[fit], method=method)}")
 
 
@@ -420,6 +421,20 @@ def _number_graph_columns(data: dict[str, object], links: report.ReportLinks) ->
             shown += f" from {page.escaped_text(source)}"
         named.append(shown)
     return named
+
+
+def _fitted_once_html(data: dict[str, object], links: report.ReportLinks) -> str:
+    """Which columns the fit left out beside the column each was transformed from or into, and
+    why, to follow a sentence; empty where it left none out or an earlier version ran it."""
+    pairs = [f"{report.column_html(name, links)} ({report.column_html(kept, links)} was fitted "
+             "instead)"
+             for name, kept in data.get("fitted_once", {}).items()]
+    if not pairs:
+        return ""
+    return (f" Left out: {joined_as_list(pairs)}. One of each pair is a transform of the "
+            "other, such as its log, so their ranks say the same thing, and fitting both "
+            "would split each relationship between them. Read the fitted one's arcs as the "
+            "pair's.")
 
 
 def _number_graph_sample_html(data: dict[str, object], fitted_rows: int) -> str:

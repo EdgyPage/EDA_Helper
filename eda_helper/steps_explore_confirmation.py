@@ -27,7 +27,7 @@ from .leads import Lead, leads_of
 from .model_cards import card_id_of
 from .records import ArtifactData, Claim, StepInputs, StepResult
 from .run_file import smallest_difference_of
-from .run_plan import add_result
+from .run_plan import BASELINE_ROW, add_result
 from .run_summary import gathered_sizes, segment_sizes_of
 from .segments import (
     BEST_MODELS_PREFIX, Segment, leaderboard_of, naive_segments_of, ranking_measures_of,
@@ -48,7 +48,7 @@ from .steps_explore_model_costs import (
     _cost_claim_of, _cost_classes_of, _cost_decision_of, _cost_decision_table_of,
     _cost_matrix_of, _cost_rule_of, _cost_units_of, _decision_rows_of,
 )
-from .steps_explore_model_details import _score_details_of
+from .steps_explore_model_details import _score_details_of, calibration_caption_of
 from .steps_explore_model_intervals import (
     NETWORK, PREDICTION_INTERVALS, _calibrations_of, _coverage_hits_of, _ends_key_of,
     _grouping_table, _interval_kind, _predicted_ends_of, _saved_quantile_ends_of,
@@ -62,7 +62,7 @@ from .steps_explore_segments import (
     _PartRows, _View, _class_views_of, _compared_predictions_of,
     _found_segments_of, _leads_artifact, _models_in_fit_order, _part_rows_of,
     _ranked_leaderboard_of, _segments_part, _time_to_event_segments_of, _unusual_row_numbers,
-    _views_from_predictions_of,
+    _views_from_predictions_of, _worst_segment_sentence,
 )
 from .suite_models import (
     CLASS_TYPES, NUMBER_TYPES, ModelRows, ModelScores, ModelFits, confirmation_scores_of,
@@ -567,8 +567,7 @@ def _confirmation_scores_result(target: str, rows: ModelRows, scores: ModelScore
         result.artifacts.append(_table_artifact(
                 artifact_id_of("table:confirmation-calibration", target, name),
                 f"Calibration of {name} on the Confirmation part",
-                curve, "Each band of predicted chances against the "
-                "share of yes in it, on the Confirmation part."))
+                curve, calibration_caption_of("Confirmation")))
     for row in scores.table.to_dict("records"):
         if row["model"] in chosen:
             result.claims.append(_confirmation_claim(target, row, scores_id, rows.level))
@@ -577,11 +576,13 @@ def _confirmation_scores_result(target: str, rows: ModelRows, scores: ModelScore
 
 def _scored_models_text_of(checked: list[str], level: float) -> str:
     """Which models the Confirmation table scores: those `checked`, how each was picked, and
-    what their intervals at confidence `level` resample."""
-    if not checked:
+    what their intervals at confidence `level` resample. The baseline is what they are set
+    beside, never one of them."""
+    picked = [name for name in checked if not name.startswith(f"{BASELINE_ROW} (")]
+    if not picked:
         return "The baseline was scored on the Confirmation part."
     return ("This table scores, on the Confirmation part, the models picked on the Validation "
-            f"part, beside the baseline. The models picked are {joined_as_list(checked)}: each "
+            f"part, beside the baseline. The models picked are {joined_as_list(picked)}: each "
             "leaderboard's winner, the best of each other kind of model (family) in its top "
             "slots, the best plain fit where a guided search ran, and the best model of each "
             f"Segment. The {intervals.level_text(level)} intervals resample whole Units, the "
@@ -716,6 +717,7 @@ def _segments_again(inputs: StepInputs, profile: dict[str, object],
                 "by the same "
                 f"rule and scored there with {best}, first on the Validation Leaderboard. "
                 "A found Segment's gap tends to shrink on fresh rows.",
+                _worst_segment_sentence(best_table, best, _whose_of(target, view.label)),
                 _not_reformed_sentence(len(picked), not_reformed)] if sentence))])
     add_result(result, segment_tests_of(scored, table_id, target, best, "Confirmation"))
     if (len(tables) < 2 or profile["years_of_history"] < YEARS_TO_TEST_PERSISTENCE

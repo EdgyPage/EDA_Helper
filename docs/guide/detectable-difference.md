@@ -40,14 +40,17 @@ and Segments read), and on the fewest Validation rows any group of a Grouping co
 the smallest Segment. It has no interval to read yet, so it reads the Target's standard
 deviation on the Training rows, never the rows it will judge.
 
-The Segment table gives each Segment's detectable difference in its `detectable_difference`
-column: the shift in its 90th-percentile error that its rows would find 80% of the time in a
-two-sided test at the run's level (5% at 95% confidence), read from that error's interval. A
-Segment whose figure is more than twice the one on every row, or more than the Target's
-`smallest_difference` where the Run file states one, is marked in the `few_rows` column, such
-as "few rows: could only detect 12.5 or more", with what marked it in `few_rows_why`, and named
-in the Report's Segments section. It is kept in the table and the Report, never hidden. A
-yes/no Target's Segment table has no such error, so it gets no figure and no mark.
+The Segment table gives each Segment's detectable difference in its `detectable_difference` column:
+the shift in its 90th-percentile error that its rows would find 80% of the time in a two-sided test
+at the run's level (5% at 95% confidence), read from that error's interval. A Segment whose figure
+is more than twice the one on every row, or more than the Target's `smallest_difference` where the
+Run file states one, is marked in the `few_rows` column, such as "wide interval: could only detect
+12.5 or more", with what marked it in `few_rows_why`, and named in the Report's Segments section.
+The two columns keep the names they had when the mark said "few rows".
+The mark measures how wide that interval is, not how many rows the Segment has: few rows make one
+wide, and so do errors that vary a lot, and a small `smallest_difference` can mark a Segment of
+thousands of rows. It is kept in the table and the Report, never hidden. A yes/no Target's Segment
+table has no such error, so it gets no figure and no mark.
 
 The power and the TOST check run only where the Run file states, in its
 `smallest_difference` key, a smallest difference that matters. For two means, TOST is

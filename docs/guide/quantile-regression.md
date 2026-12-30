@@ -59,8 +59,8 @@ percentile (12 to 18)".
 A coefficient with blank standard errors and no interval is one the fit could not estimate on
 its own: its term never varies on the rows the fit read, or repeats other terms. A fill's
 indicator can be so on the fit's sample of at most 50,000 Training rows even where it varies on
-the Training rows the other models read. It is shown as 0, but that 0 is not an estimate: read
-it as no estimate at all, never as a coefficient of zero. The Report's warning names each such term.
+the Training rows the other models read. Its coefficient is left blank too, and the table's
+caption names each such term: read it as no estimate at all, never as a coefficient of zero.
 
 ## What it can't tell you
 

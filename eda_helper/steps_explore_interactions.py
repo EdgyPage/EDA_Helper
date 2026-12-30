@@ -35,10 +35,14 @@ from .suite_models import (
     chance_refusal_of, fit_with_warnings, model_name_of, model_row, predictions_of,
 )
 from .suite_tests import ledger_id_of
-from .text import number_text
-from .wording import count_of, joined_as_list, sample_size_text
+from .text import number_text, signed_number_text
+from .wording import count_of, joined_as_list, sample_size_text, sentence_start
 
 
+# Why a model tried with the interactions has no Validation score to compare with its plain
+# fit's.
+NOT_FITTED = "not fitted"
+NOT_SCORED = "not scored"
 INTERACTION_SCREEN = "table:interaction-screen"
 INTERACTION_TESTS = "table:interaction-candidates"
 ACCEPTED_INTERACTIONS = "table:accepted-interactions"
@@ -85,21 +89,24 @@ def _with_interaction_fits(inputs: StepInputs, profile: dict[str, object],
         tried = compared[:inputs.run_file["suite"]["interaction_models"]]
         setup.update(tried_with_interactions=tried,
                      not_tried_with_interactions=compared[len(tried):])
-        kept, fit_warnings = _kept_interaction_fits(tried, expanded, scored, fits.fits, records)
+        kept, unranked, fit_warnings = _kept_interaction_fits(
+            tried, expanded, scored, fits.fits, records)
         warnings += fit_warnings
         setup["interaction_models"] = [fit.name for fit in kept]
+        setup["interaction_fits_unranked"] = unranked
         fits = replace(fits, fits=[*fits.fits, *kept])
     return scored, replace(fits, warnings=[*fits.warnings, *warnings])
 
 
 def _kept_interaction_fits(tried: list[str], expanded: ModelRows, scored: ModelRows,
                            plain: list[FittedModel], records: TargetFits
-                           ) -> tuple[list[FittedModel], list[str]]:
+                           ) -> tuple[list[FittedModel], dict[str, str], list[str]]:
     """The models of `tried` that outrank their `plain` fits on Validation once they read
-    the interactions, and the warnings of every one tried. Read each back where `records`
-    holds it under `scored`'s design, the one the later steps read, or fit it on `expanded`.
-    Save a new fit only if it is kept, since the model index lists no other."""
-    augmented, warnings, made = [], [], {}
+    the interactions; why any other had no place there to compare (`NOT_FITTED` or
+    `NOT_SCORED`), by its row; and the warnings of every one tried. Read each back where
+    `records` holds it under `scored`'s design, the one the later steps read, or fit it on
+    `expanded`. Save a new fit only if it is kept, since the model index lists no other."""
+    augmented, warnings, made, unranked = [], [], {}, {}
     for name in tried:
         read_back = records.read(model_row(name), scored, WITH_INTERACTIONS)
         if read_back is None or read_back[0] is None:
@@ -108,14 +115,17 @@ def _kept_interaction_fits(tried: list[str], expanded: ModelRows, scored: ModelR
                 made[fit.name] = fit_warnings
         else:
             fit, fit_warnings = read_back
-        if fit is not None:
+        if fit is None:
+            unranked[name] = NOT_FITTED
+        else:
             augmented.append(fit)
         warnings += fit_warnings
-    kept = _better_interaction_fits(scored, [*plain, *augmented])
+    kept, unscored = _better_interaction_fits(scored, [*plain, *augmented])
+    unranked |= dict.fromkeys(unscored, NOT_SCORED)
     for fit in kept:
         if fit.name in made:
             records.write(model_row(fit.row), scored, WITH_INTERACTIONS, (fit, made[fit.name]))
-    return kept, warnings
+    return kept, unranked, warnings
 
 
 def _without(names: list[str], made: set[str]) -> list[str]:
@@ -224,17 +234,17 @@ def _accepted_interaction_evidence(
         n=len(old), data=pd.DataFrame(old))
 
 
+def combinations_for(run_file: dict[str, object], target: str) -> list[dict[str, object]]:
+    """The Run file's combinations for `target`: one that names no Target is every Target's."""
+    return [item for item in run_file["combinations"]
+            if item.get("parameters", {}).get("target", target) == target]
+
+
 def _saved_interactions_for(run_file: dict[str, object],
                             target: str) -> list[dict[str, object]]:
     """Read named Training combinations and accepted ratios for this Target."""
-    found = []
-    for item in run_file["combinations"]:
-        parameters = item.get("parameters", {})
-        if parameters.get("target", target) != target:
-            continue
-        if combination_needs_training(item):
-            found.append(item)
-    return found
+    return [item for item in combinations_for(run_file, target)
+            if combination_needs_training(item)]
 
 
 def _read_interaction_sources(study_folder: Path, profile: dict[str, object],
@@ -328,38 +338,70 @@ def _ranked_plain_rows(rows: ModelRows, fits: list[FittedModel]) -> list[str]:
                   key=lambda row: keys[plain[row].name])
 
 
-def _better_interaction_fits(rows: ModelRows, tried: list[FittedModel]) -> list[FittedModel]:
-    """Keep each augmented fit that outranks its plain fit on Validation."""
+def _better_interaction_fits(rows: ModelRows, tried: list[FittedModel]
+                             ) -> tuple[list[FittedModel], list[str]]:
+    """Each augmented fit that outranks its plain fit on Validation, and the rows of those
+    whose predictions couldn't be scored there."""
     plain = _compared_plain_fits(tried)
     pairs = [(fit, plain[fit.row]) for fit in tried
              if fit.predictor_set == WITH_INTERACTIONS and fit.row in plain]
     keys = _validation_ranking_keys(rows, [*(fit for fit, _ in pairs),
                                            *(original for _, original in pairs)])
-    return [fit for fit, original in pairs
-            if fit.name in keys and original.name in keys
-            and keys[fit.name] < keys[original.name]]
+    better = [fit for fit, original in pairs
+              if fit.name in keys and original.name in keys
+              and keys[fit.name] < keys[original.name]]
+    return better, [fit.row for fit, _ in pairs if fit.name not in keys]
 
 
 def tried_with_interactions_sentence(setup: dict[str, object]) -> str:
     """Which compared models a Target's models step fitted with the accepted interactions
-    (`suite.interaction_models` of them, best on Validation without interactions first) and
-    which it did not try with them; empty where it fitted no interaction."""
+    (`suite.interaction_models` of them, best on Validation without interactions first), which
+    of those fits it dropped and why, and which models it did not try with them; empty where it
+    fitted no interaction."""
     if "tried_with_interactions" not in setup:
         return ""
     tried = [_listed_title(name) for name in setup["tried_with_interactions"]]
     left = [_listed_title(name) for name in setup["not_tried_with_interactions"]]
     said = []
     if tried:
-        listed = joined_as_list(tried)
+        listed = sentence_start(joined_as_list(tried))
         verb = "was" if len(tried) == 1 else "were"
         models = count_of(len(tried), "compared model")
-        said.append(f"{listed[0].upper()}{listed[1:]} {verb} fitted with the interactions you "
+        said.append(f"{listed} {verb} tried with the interactions you "
                     f"accepted, as the {models} that scored best on Validation without them "
                     "(suite.interaction_models sets how many).")
+    said += _dropped_sentences(setup)
     if left:
         said.append(f"These compared models were not tried with interactions: "
                     f"{joined_as_list(left)}.")
     return " ".join(said)
+
+
+def _dropped_sentences(setup: dict[str, object]) -> list[str]:
+    """Which models tried with the interactions weren't kept with them, a sentence for each
+    reason."""
+    unranked = setup.get("interaction_fits_unranked", {})
+    dropped: dict[str, list[str]] = {}
+    for name in setup["tried_with_interactions"]:
+        if model_name_of(name, WITH_INTERACTIONS) not in setup["interaction_models"]:
+            dropped.setdefault(unranked.get(name, ""), []).append(_listed_title(name))
+    sentences = []
+    for why, titles in dropped.items():
+        verb, whose, fits = "was", "its", "fit"
+        if len(titles) > 1:
+            verb, whose, fits = "were", "their", "fits"
+        reason = (f"{whose} {fits} with them didn't rank above {whose} {fits} without them on "
+                  "Validation")
+        if why == NOT_FITTED:
+            reason = f"{whose} {fits} with them failed, for the reason in this run's warnings"
+        if why == NOT_SCORED:
+            reason = (f"{whose} {fits} with them gave no predicted chance on at least one "
+                      f"Validation row, so {'that fit' if len(titles) == 1 else 'those fits'} "
+                      "couldn't be scored")
+        sentences.append(f"{sentence_start(joined_as_list(titles))} {verb} not kept with the "
+                         f"interactions: {reason}. Only {whose} {fits} without them "
+                         f"{'is' if len(titles) == 1 else 'are'} shown.")
+    return sentences
 
 
 def interaction_notes_of(setup: dict[str, object]) -> list[str]:
@@ -483,10 +525,10 @@ def _interaction_claims(tested: interactions.InteractionTests, rows: ModelRows,
         gain = entry.estimate
         change = "the same"
         if gain > 0:
-            change = f"{number_text(gain)}{unit} lower"
+            change = f"{signed_number_text(gain)}{unit} lower"
         if gain < 0:
             text = (f"The Validation gain in {measure} for {rows.target} from the interaction "
-                    f"between {predictors} was {number_text(gain)}{unit}.")
+                    f"between {predictors} was {signed_number_text(gain)}{unit}.")
         else:
             text = (f"The model's {measure} for {rows.target} was {change} on Validation "
                     f"with the interaction between {predictors}.")

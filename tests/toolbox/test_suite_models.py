@@ -1617,6 +1617,60 @@ def test_the_calibration_curve_of_true_chances_lies_near_the_line() -> None:
     np.testing.assert_allclose(curve["actual_share"], curve["predicted_share"], atol=0.03)
 
 
+def test_one_chance_for_every_row_is_one_calibration_band() -> None:
+    actual = (np.arange(1_000) % 5 == 0).astype(float)
+    curve = suite_models.calibration_curve_of(actual, np.full(1_000, 0.2))
+    assert curve["rows"].tolist() == [1_000]
+    assert curve["actual_share"].tolist() == pytest.approx([0.2])
+    baseline = suite_models.validation_scores_of(
+        fits("boolean").fits, model_rows("boolean"), seed=11).calibration["baseline (full)"]
+    assert len(baseline) == 1
+
+
+@pytest.mark.parametrize("weighted", [False, True])
+def test_rows_with_one_chance_share_a_calibration_band_whatever_their_order(
+        weighted: bool) -> None:
+    # Seven chances, as a shallow tree gives, whose groups' ends fall inside tenths of the rows.
+    rng = np.random.default_rng(8)
+    levels = np.linspace(0.05, 0.9, 7)
+    chance = rng.choice(levels, size=3_000, p=[0.31, 0.02, 0.17, 0.05, 0.25, 0.08, 0.12])
+    actual = (rng.random(3_000) < chance).astype(float)
+    weights = rng.uniform(0.5, 4, size=3_000) if weighted else None
+    curve = suite_models.calibration_curve_of(actual, chance, weights)
+    assert curve["rows"].sum() == 3_000
+    assert (curve["chance_high"].to_numpy()[:-1] < curve["chance_low"].to_numpy()[1:]).all()
+    for band in curve.to_dict("records"):
+        inside = (chance >= band["chance_low"]) & (chance <= band["chance_high"])
+        assert band["rows"] == inside.sum()
+        in_weights = None if weights is None else weights[inside]
+        assert band["actual_share"] == pytest.approx(
+            np.average(actual[inside], weights=in_weights))
+    # The data's order says nothing: yes rows first gives the same bands.
+    order = np.argsort(-actual, kind="stable")
+    again = suite_models.calibration_curve_of(
+        actual[order], chance[order], None if weights is None else weights[order])
+    pd.testing.assert_frame_equal(curve, again)
+
+
+def test_chances_all_different_still_fill_ten_calibration_bands_of_equal_rows() -> None:
+    chance = np.random.default_rng(9).permutation(np.linspace(0.01, 0.99, 1_000))
+    curve = suite_models.calibration_curve_of(np.zeros(1_000), chance)
+    assert curve["rows"].tolist() == [100] * suite_models.CALIBRATION_BINS
+    assert curve["bin"].tolist() == list(range(1, suite_models.CALIBRATION_BINS + 1))
+
+
+@pytest.mark.parametrize("target_type", ["numeric", "boolean", "categorical"])
+def test_the_baseline_s_skill_against_itself_is_0_with_no_rounding_left(target_type: str
+                                                                        ) -> None:
+    table = suite_models.validation_scores_of(fits(target_type).fits, model_rows(target_type),
+                                              seed=11).table
+    skill = table.loc[table["row"] == "baseline",
+                      ["skill_against_baseline", "skill_against_baseline_low",
+                       "skill_against_baseline_high"]]
+    assert len(skill)
+    assert (skill == 0).all(axis=None), skill
+
+
 # --- Overall scores weighted to the real mix --------------------------------------------------
 
 # A Split whose floors bite: `quay`, 2% of the rows, is drawn 10 into Training and 45 into each
@@ -2132,6 +2186,39 @@ def test_a_named_fill_is_worked_out_on_training_rows_only_beside_its_indicator()
     ols = suite_models.fit_ols(rows, "full")
     assert "x1_was_missing" in set(ols.coefficients["term"])
     assert ols.rows_used == rows.counts.set_index("part").at["training", "rows"]
+
+
+def test_the_rows_read_name_a_fill_only_of_a_predictor_that_was_missing() -> None:
+    columns, _ = with_missing_x1(planted_columns("numeric"))
+    # x2 is missing only on a Training row with no Target, which no model reads.
+    row = int(np.flatnonzero(columns["part"].array.codes == TRAINING)[5])
+    for name in ("x2", "target"):
+        values = columns[name].to_numpy(dtype=float).copy()
+        values[row] = np.nan
+        columns[name] = pd.Series(values, name=name)
+
+    def said(fills: dict[str, str]) -> str:
+        return suite_models.complete_rows_sentence(suite_models.model_rows_of(
+            columns, "target", "numeric", {"full": [*fills, "site"]}, seed=7, level=0.95,
+            fills=fills))
+
+    both = said({"x1": "median", "x2": "median"})
+    assert "Where x1 was missing, a fill" in both, both
+    assert "x2" not in both, both
+    assert "a fill" not in said({"x2": "median"})
+
+
+def test_a_fit_on_the_list_with_interactions_is_named_in_plain_grammar() -> None:
+    columns = planted_columns("numeric")
+    columns["copy"] = 2 * columns["x1"]
+    rows = suite_models.model_rows_of(
+        columns, "target", "numeric", {"with interactions": [*SETS["full"], "copy"]},
+        unit_key="unit", seed=7, level=0.95, generated=frozenset({"copy"}))
+    _, sentences = suite_models.fit_with_warnings(suite_models.model_row("ols"), rows,
+                                                  "with interactions")
+    (said,) = [sentence for sentence in sentences if "copy" in sentence]
+    assert "with interactions" in said
+    assert "the with interactions" not in said, said
 
 
 def test_only_the_lists_holding_a_filled_predictor_read_its_indicator() -> None:
