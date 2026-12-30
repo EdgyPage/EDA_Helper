@@ -199,3 +199,45 @@ Blocked by: 14, 15, 17, 18, 19, 25, 26, 27, 28, 29, 31 to 37, 39, 40, 42, 43, 45
   - **What follows:** the faults of the files are mended against new dev tasks, not these. The sweep then has to run again before an export: any edit asks for
     it, and so does the version line of files 00, 24 and 40 once the user raises the version. So it runs once, then, and not twice. A held-out
     task whose fault was seen here is no longer a fair measure of its mend, so the numbers above stay the ones to quote for 0.6.
+
+- 2026-12-29. **What the held-out sweep showed is mended, against new dev tasks.** No held-out task was asked, and no rule was worded after one. The edits below
+  are general, and 16 new dev tasks, which make 396 tasks in all, measure them on other data and requests.
+
+  | File | Edit |
+  |---|---|
+  | 08 | Any plain-sentence answer on pasted text gives its Artifact id (Output, C6). R14 and P10: the Run plan's count of fits is what the plan expects. |
+  | 36 | The same, in Output, C4 and W1 |
+  | 28 | W3 names the id of the Proposal's own row: an answer to a Proposal has no `evidence`, its `proposal_made` row has (R13) |
+  | 29, 19 | A "Words" section with the banned words. 29's R8: an effect not estimated has a size that isn't known |
+  | 24 | R6 and R19: what a Lead is, and whether to look into it, go to 15. R10: the Run plan's fits go to 08, its answer to 04. R15: `suite.coverage` goes to 08. R18: censored Units go to 05 with 18 |
+  | 40 | R24 leaves censored Units to R18. R31: another result since a new version is the forecast or experiment file's. R32: the table of preparations goes to 37 |
+  | 00 | P8 lists the count of fits and `suite.coverage`, P35 the table of preparations |
+
+  **Moved, to make room.** 08's definitions of Warning and Refusal: 16 defines both, and 08 sends each there. 08's "each budget is in minutes": 20's C1 has it. 29's definition of
+  Workflow: 28, always loaded with it, has it. The rest of the room came from shorter wording in 08 and 19.
+
+  **Tasks.** T0815 is now T1610, in 16's file: 08 sends every warning to 16, and T1609 is its twin there. T0816 stays in 08, which now teaches the count; 04 answers the Run plan's Proposal, and sends
+  its models and search to 08. T1806, T3304, T3502, T3602, T3702 and T3804 say what the paste is about, in a person's words. T2906 asks with 0.03, which its rows hold.
+
+  **Scorer.** A denial may say whom not to tell, or what doesn't let you ("doesn't let you tell a client that nobody saw", T0520's kind). Ten sentences whose "not" denies something else still fail.
+  T3504's kind is left as it was. A Report's "it doesn't show that crew causes delays" holds every word of the claim "crew causes delays", so shared words can't tell a quotation from a claim. T3504's own reply also says the word of another
+  thing than the pasted text does.
+
+  **The dev round**, on Haiku: 22 proxies, 637,498 tokens.
+
+  | Arm | Files | Pass |
+  |---|---|---|
+  | C | 08, 19, 28, 29, 30, 36 | 34 of 40: 9 of 11, 7 of 9, 8 of 8, 4 of 5, 2 of 3, 4 of 4 |
+  | R | 04, 08, 13, 15, 17, 18, 24, 26, 36, 37, 40 | 55 of 61, with all 7 new routing tasks of 40 |
+
+  **Mended once more, and not measured since:**
+  - T0820 and T0821 (C) gave no id: P10 names R14, which didn't ask for one. It does now.
+  - T1915 and T1916 (C, 19) and T2908 (C, 29) used a banned word to deny it. Both files now say "even to deny it", and 19's R3 gives the words for "why".
+  - T0820 (R) went to 20 for its budget. 24's R20 now gives way to R10 on the count of fits.
+  - T1304 and T1308 (R) went to 05, as in the last dev round, though R17 named 13. R17 and 00's P13 now name a forecast run's Report.
+
+  **What still fails**
+  - T3005 (C, 30): the scorer. "The distributions tried, which were normal, gamma" names a distribution. T2908 also gives "95%", which its row holds as 0.95.
+  - T0408, T0802, T3603 (R): a second file was named. Each passed on every earlier text. T3603 does ask two things.
+
+  File 00's own tasks weren't asked in arm R. The sweep has to run again before an export.
