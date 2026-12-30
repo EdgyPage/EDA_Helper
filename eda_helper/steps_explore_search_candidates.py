@@ -9,14 +9,14 @@ from dataclasses import replace
 from functools import partial
 
 from . import search
-from .moves import CHOICE, CLASS_BALANCE_STAGE, HALVING_STEP, PINNED_STEP
+from .moves import CHOICE, CLASS_BALANCE_STAGE, HALVING_STEP, PINNED_STEP, PLAIN_STEP, READ
 from .records import SearchCandidate, StepInputs
 from .steps_explore import SEED
 from .steps_explore_model_rows import FitCheckpoints
 from .steps_explore_search_families import _family_fits, _family_gain
 from .steps_explore_search_fits import (
-    _SearchRows, _choice_key, _fitted_choice, _loss_of, _offered_moves_of,
-    _search_settings, _settings_text,
+    _UnheldFit, _SearchRows, _choice_key, _fitted_choice, _refitted_if_unheld, _loss_of,
+    _offered_moves_of, _search_settings, _settings_text,
 )
 from .steps_explore_search_halving import _halve
 from .steps_explore_search_neighbours import _neighbour_lists_of
@@ -54,7 +54,9 @@ def _searched_with_budget(inputs: StepInputs, found: _SearchRows, models: dict[s
             _offered_moves_of(found), found.record,
             search.OwnSteps(halve=partial(_halve, inputs, found),
                             check_runner_up=partial(_runner_up, found),
+                            recall_runner_up=partial(_recall_runner_up, found),
                             fit_pinned=partial(_pinned_candidate, found),
+                            recall_pinned=partial(_recall_pinned, found),
                             neighbour_lists=partial(_neighbour_lists_of, found),
                             family_fits=partial(_family_fits, found),
                             compare_family=partial(_family_gain, found)),
@@ -94,6 +96,10 @@ def _runner_up(found: _SearchRows, candidate: SearchCandidate, alternative: dict
         found.current[key] = kept[2] if kept is not None and kept[0] == key else (
             _fitted_choice(found, candidate.model, "current", candidate.stage_choices,
                            candidate.settings, found.training)[0])
+    if found.current[key] is not None:
+        found.current[key] = _refitted_if_unheld(
+            found, found.current[key], "current", candidate.stage_choices, candidate.settings,
+            found.training)
     fits = [found.current[key], _fitted_choice(found, candidate.model, "runner-up",
                                                alternative, candidate.settings,
                                                found.training)[0]]
@@ -110,6 +116,22 @@ def _runner_up(found: _SearchRows, candidate: SearchCandidate, alternative: dict
                    validation_interval=interval), gain[1]
 
 
+def _recall_runner_up(found: _SearchRows, candidate: SearchCandidate, begun: list[int]
+                      ) -> None:
+    """Take up the `candidate` that `_runner_up` fitted or held in an earlier sitting, where it
+    began the fits `begun` (`search.OwnSteps`'s `recall_runner_up`)."""
+    key = _choice_key(found, candidate.model, candidate.stage_choices, candidate.settings)
+    kept = found.best_fits.get(candidate.model)
+    if key in found.current:
+        return
+    found.current.clear()
+    if kept is not None and kept[0] == key:
+        found.current[key] = kept[2]
+    elif begun:
+        # It was the first of the two begun.
+        found.current[key] = _UnheldFit(row=candidate.model, number=begun[0])
+
+
 def _pinned_candidate(found: _SearchRows, model: str, family: str, choices: dict[str, str]
                       ) -> SearchCandidate | ScoreRefusal | None:
     """A pinned model fitted at its pinned `choices`, the plain fit's at any stage the pin
@@ -120,9 +142,25 @@ def _pinned_candidate(found: _SearchRows, model: str, family: str, choices: dict
     scored = None if fit is None else _loss_of(found.rows, found.validation, [fit])
     if not isinstance(scored, tuple):
         return scored
-    return SearchCandidate(model=model, family=family, stage_choices=found.plain | choices,
-                           settings=settings, rung=0, validation_score=scored[0],
-                           validation_interval=scored[1])
+    candidate = SearchCandidate(model=model, family=family, stage_choices=found.plain | choices,
+                                settings=settings, rung=0, validation_score=scored[0],
+                                validation_interval=scored[1])
+    _hold_pinned(found, candidate, fit)
+    return candidate
+
+
+def _hold_pinned(found: _SearchRows, candidate: SearchCandidate, fit: FittedModel | _UnheldFit
+                 ) -> None:
+    """Hold the `fit` of a pinned model's `candidate` as the one the search takes for it, in
+    place of a plain fit that reads the same, which has a number and a card of its own."""
+    key = _choice_key(found, candidate.model, candidate.stage_choices, candidate.settings)
+    found.best_fits[candidate.model] = key, candidate.validation_score, fit
+
+
+def _recall_pinned(found: _SearchRows, candidate: SearchCandidate, number: int | None) -> None:
+    """Take up a pinned model's `candidate` that an earlier sitting fitted as `number`
+    (`search.OwnSteps`'s `recall_pinned`)."""
+    _hold_pinned(found, candidate, _UnheldFit(row=candidate.model, number=number))
 
 
 def _record_best_of_each_model(found: _SearchRows, candidates: list[SearchCandidate]) -> None:
@@ -146,35 +184,52 @@ def _record_best_of_each_model(found: _SearchRows, candidates: list[SearchCandid
                          candidate=candidate)
 
 
+def _plain_fit_same_as(found: _SearchRows, candidate: SearchCandidate,
+                       plain: list[FittedModel]) -> FittedModel | None:
+    """The fit of `plain` that an unpinned `candidate` already is: on its list, read column by
+    column as it is, at the Run file's settings with no class balance; None where none is."""
+    choices = found.plain | candidate.stage_choices
+    requested = found.rows.settings.get(candidate.model, {})
+    if (candidate.rung == 0 or choices.get(CLASS_BALANCE_STAGE, "none") != "none"
+            or search.reads_reduced(choices) or found.straightening_powers(choices)
+            or _search_settings(found, candidate.model, candidate.settings)
+            != _search_settings(found, candidate.model, requested)):
+        return None
+    listed = found.listed(choices)
+    for fit in plain:
+        if fit.row == candidate.model and list(fit.predictors) == list(listed):
+            return fit
+    return None
+
+
 def _searched_fits_of(found: _SearchRows, plain: list[FittedModel],
                       record: dict[str, object]) -> tuple[list[FittedModel], list[str]]:
     """Each candidate taken (`Record.candidates_taken`) fitted on every Training row, its list
     of Predictors named "searched 1" and on, saved in the search's `record` for the later
     steps, with the loss it was taken by and the search's cycle; an unpinned candidate the
     plain fit already is (its list, read column by column as it is, default settings and no
-    class balance) adds nothing."""
+    class balance) adds no fit, only the record's entry of the plain fit it read."""
     lists = record["lists"]
     warnings = []
     fitted = []
-    plain_lists = {(fit.row, tuple(fit.predictors)) for fit in plain}
     for candidate in found.record.candidates_taken:
         choices = found.plain | candidate.stage_choices
         listed = found.listed(choices)
-        requested = found.rows.settings.get(candidate.model, {})
-        if (candidate.rung > 0 and (candidate.model, tuple(listed)) in plain_lists
-                and choices.get(CLASS_BALANCE_STAGE, "none") == "none"
-                and not search.reads_reduced(choices)
-                and not found.straightening_powers(choices)
-                and _search_settings(found, candidate.model, candidate.settings)
-                == _search_settings(found, candidate.model, requested)):
+        same = _plain_fit_same_as(found, candidate, plain)
+        if same is not None:
+            found.record.add(READ, PLAIN_STEP, candidate.model, same.predictor_set,
+                             number=same.number)
             continue
         named = [name for name, held in lists.items() if held == listed]
         set_name = named[0] if named else f"{SEARCHED_SET} {len(lists) + 1}"
         kept = found.best_fits.get(candidate.model)
         if kept is not None and kept[0] == _choice_key(found, candidate.model, choices,
                                                        candidate.settings):
-            fit, fit_warnings = replace(kept[2], name=model_name_of(candidate.model, set_name),
-                                        predictor_set=set_name), []
+            fit, fit_warnings = _refitted_if_unheld(
+                found, kept[2], set_name, choices, candidate.settings, found.training), []
+            if fit is not None:
+                fit = replace(fit, name=model_name_of(candidate.model, set_name),
+                              predictor_set=set_name)
         else:
             fit, fit_warnings = _fitted_choice(found, candidate.model, set_name, choices,
                                                candidate.settings, found.training)

@@ -12,6 +12,7 @@ import pandas as pd
 from . import suite_models
 from .cache import exact_quantiles, nested_sample_positions, stated_sample
 from .data_quality import duplicate_groups
+from .fit_numbers import LEARNING_CURVE
 from .intervals import (estimates_with_unit_intervals_of, resampled_quantiles_of,
                         resamples_of, unit_codes_of)
 from .records import LearningCurve, ModelCurve, Sample
@@ -459,7 +460,8 @@ def _refit_learning_point(row: suite_models.ModelRow, rows: ModelRows, predictor
     size = number_text(len(selection))
     subset = _training_subset(rows, selection)
     try:
-        fit, warnings = suite_models.fit_with_warnings(row, subset, predictor_set)
+        fit, warnings = suite_models.fit_with_warnings(row, subset, predictor_set,
+                                                       purpose=LEARNING_CURVE)
     except (ValueError, FloatingPointError, OverflowError) as failure:
         return None, [f"{row.title} couldn't be fitted on {size} Training rows ({failure})."]
     return fit, [f"At {size} Training rows, {warning}" for warning in warnings]

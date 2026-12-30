@@ -901,7 +901,7 @@ def _script_text_of(recipe: dict[str, object], module: str, copied: list[_Copied
         if "tables_folder" in about:
             compared = "number, and each cell of a table,"
     opening = _docstring_of(
-        f"{makes}\n{model}",
+        f"{makes}\n{recipe.get('full_name', model)}",
         f"It needs {joined_as_list(['Python', *packages])}, and no EDA Helper. Keep it beside "
         f"{module}.py, which holds the functions it calls: without that file, Python stops and "
         "names it. Open a terminal in this file's folder and run:",

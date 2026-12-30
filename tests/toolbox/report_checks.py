@@ -96,6 +96,8 @@ from eda_helper.paths import OVERVIEW
 from eda_helper.report_claims import (FEWEST_FINDINGS, MOST_FINDINGS, NO_FINDINGS,
                                       few_findings_text)
 from eda_helper.records import StepInputs
+from eda_helper.run_log import read_log
+from eda_helper.run_log.log import numbered_name_of
 from eda_helper.text import number_text
 from eda_helper.wording import banned_phrases_in
 from review_output import WORD_LIMITED_VIEWS, WORDS_BEFORE_HEADLINE
@@ -349,6 +351,13 @@ class _TreeBuilder(HTMLParser):
 
     def handle_data(self, data: str) -> None:
         self.open_elements[-1].children.append(data)
+
+
+def file_names_in(packet: Path) -> dict[str, str]:
+    """The name of the files of each model in the run log of `packet`, its scripts' and its
+    weights', by the model's identifier: its number's."""
+    return {row.model: numbered_name_of(row.parameters["fit"]) for row in read_log(packet)
+            if row.action == "model_fitted"}
 
 
 def tree_of(text: str) -> Element:

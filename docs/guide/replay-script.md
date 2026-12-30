@@ -81,7 +81,9 @@ any reason, such as weights the run didn't save, and the mark links to the reaso
 numbers by running a script where it has no Replay script.
 
 To build a model's scripts again, such as after you changed or deleted one, call
-`run.build_scripts("late-logit-full")`, with the identifier its Model card gives. For a run
+`run.build_scripts("7")`, with the number its Model card gives, or the card's identifier, such as
+`late-logit-full`. After an explore run, a script is named by its model's number, such as
+`model-7.py`, and opens with the model's full name. For a run
 of any other Workflow, give the script's name without `.py`. It builds them from the recipes
 in the packet, and needs neither the Study's data nor the model's saved weights. It writes over a script you
 edited, so copy that one to another name first.

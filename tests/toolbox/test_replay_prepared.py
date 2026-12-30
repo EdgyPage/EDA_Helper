@@ -49,6 +49,7 @@ from explore_walks import (decide_warned, edit_run_file, fewer_resamples, go_to_
                            narrowed_run_file, new_explore_run, new_run, opened_run,
                            read_content)
 from replayed_visits import decided
+from report_checks import file_names_in
 from test_predict_script import (UNUSUAL, assert_it_predicts, numbers_of, predicted_by_each,
                                  published_predictions_of, table_at)
 from test_replay_models import Explored, ran_without_the_toolbox, report_text_of
@@ -293,7 +294,7 @@ def test_new_rows_are_cleaned_and_prepared_as_prepare_did_and_then_predicted(
     new = orders().drop(columns=TARGET)
     source = tmp_path / "new.csv"
     new.to_csv(source, index=False)
-    script = walk.packet / "predict" / f"{model}-predict.py"
+    script = walk.packet / "predict" / f"{file_names_in(walk.packet)[model]}-predict.py"
     (left,) = predicted_by_each([[script, source, tmp_path / "out.csv"]], tmp_path / "away")
     assert left.table is not None, left.printed
     assert left.table[list(new)].to_numpy().tolist() == new.to_numpy().tolist()

@@ -16,18 +16,30 @@ from functools import partial
 
 import numpy as np
 
-from . import intervals, moves, search
+from . import fit_numbers, intervals, moves, search
 from .augmentation import balanced_row_count_of
 from .checkpoints import inner_part, rows_fingerprint, write_inner_line
+from .fit_numbers import DesignFingerprints
 from .model_cards import fitted_on_list
 from .run_file import SETTINGS
 from .steps_explore import SEED
-from .steps_explore_model_rows import DesignFingerprints, _units_at, _weights_at
+from .steps_explore_model_rows import _units_at, _weights_at
 from .suite_models import (
     CHANCE_TYPES, KERNEL_SVM, FittedModel, ModelRows, ScoreRefusal, chance_refusal_of,
     effective_settings_of, kernel_column_cap, prediction_ranking_of, predictions_of,
     ranking_keys_of, settings_of,
 )
+
+
+@dataclass(frozen=True, kw_only=True)
+class _UnheldFit:
+    """A fit a stopped search held, known now by its model's `row` and its `number` alone. It is
+    held where the fit would be, so what a search that goes on makes again is only what one
+    never stopped would have (`_refitted_if_unheld`)."""
+
+    row: str
+    number: int | None
+    neighbour_space: None = None
 
 
 class _SearchLines:
@@ -99,7 +111,9 @@ class _SearchRows(moves.Start):
     many principal components each of kNN's stage fits read, None for one on its columns;
     `loss_draws`, each stage fit's Validation loss on every Unit resample, by what it was
     fitted on, for the paired interval of its model's smallest list (`_loss_draws_of`): a few
-    thousand numbers a fit, however many rows."""
+    thousand numbers a fit, however many rows, None where a stopped search held them; and
+    `numbers`, each fit's number in the run, by
+    what it was fitted on, None where none began."""
 
     tried_moves: tuple[moves.Move, ...]
     offers: dict[str, moves.Offer]
@@ -113,8 +127,9 @@ class _SearchRows(moves.Start):
                  tuple[float, tuple[float, float]] | ScoreRefusal | None] = field(
         default_factory=dict)
     neighbour_refusals: list[str] = field(default_factory=list)
-    current: dict[tuple[object, ...], FittedModel | None] = field(default_factory=dict)
-    best_fits: dict[str, tuple[tuple[object, ...], float, FittedModel]] = field(
+    current: dict[tuple[object, ...], FittedModel | _UnheldFit | None] = field(
+        default_factory=dict)
+    best_fits: dict[str, tuple[tuple[object, ...], float, FittedModel | _UnheldFit]] = field(
         default_factory=dict)
     record: moves.Record = field(default_factory=moves.Record)
     entered: dict[str, Counter[int]] = field(default_factory=dict)
@@ -122,10 +137,12 @@ class _SearchRows(moves.Start):
     balanced: dict[tuple[int, str], int] = field(default_factory=dict)
     memory_notes: list[str] = field(default_factory=list)
     plain_fits: dict[tuple[object, ...], FittedModel] = field(default_factory=dict)
-    fits_to_compare: dict[str, dict[tuple[object, ...], tuple[float, FittedModel]]] = field(
+    fits_to_compare: dict[str, dict[tuple[object, ...],
+                                    tuple[float, FittedModel | _UnheldFit]]] = field(
         default_factory=dict)
     component_counts: dict[tuple[object, ...], int | None] = field(default_factory=dict)
-    loss_draws: dict[tuple[object, ...], np.ndarray] = field(default_factory=dict)
+    loss_draws: dict[tuple[object, ...], np.ndarray | None] = field(default_factory=dict)
+    numbers: dict[tuple[object, ...], int | None] = field(default_factory=dict)
 
     def balanced_rows(self, training: np.ndarray, balance: str) -> int:
         """A fit's Training rows, including any added by class balance. Halving samples
@@ -228,7 +245,8 @@ def _fitted_choice(found: _SearchRows, model: str, set_name: str, choices: dict[
     reads = found.reads_of(choices)
     rows = replace(found.rows, reduce_neighbours=reads.reduced)
     return fitted_on_list(rows, model, set_name, list(reads.predictors), reads.balance,
-                          settings, training, straightened=reads.straightened)
+                          settings, training, straightened=reads.straightened,
+                          purpose=fit_numbers.SEARCH)
 
 
 def _choice_key(found: _SearchRows, model: str, choices: dict[str, str],
@@ -266,18 +284,32 @@ def _fit_key(found: _SearchRows, model: str, choices: dict[str, str],
 def _score_on_validation(found: _SearchRows, model: str, choices: dict[str, str],
                         settings: dict[str, int | float | str], training: np.ndarray,
                         validation: np.ndarray, *,
-                        keep: Callable[[tuple[object, ...], FittedModel], None] | None = None
+                        keep: Callable[[tuple[object, ...], FittedModel | _UnheldFit], None]
+                        | None = None,
+                        known: tuple[tuple[float, tuple[float, float]] | ScoreRefusal | None,
+                                     int | None] | None = None
                         ) -> tuple[float, tuple[float, float]] | ScoreRefusal | None:
     """`model`'s loss on the Validation rows at `validation` (`_loss_of`), fitted at
     `settings` with stage `choices` on the Training rows at `training`: measured once for
     each list of Predictors, class balance, settings and rows, and read from `found.losses`
     after. `keep` is given what tells the fit apart and the fit, one just made or a plain
     fit; with `keep` given, a fit whose loss is measured here has its loss on each resample held
-    in `found.loss_draws` too, and a plain fit, whose loss was measured before, has not."""
+    in `found.loss_draws` too, and a plain fit, whose loss was measured before, has not. `known`
+    is the loss and the number of a fit an earlier sitting made: nothing is fitted, and the rest
+    is as if it had been."""
     key = _fit_key(found, model, choices, settings, training, validation)
     fit = found.plain_fits.get(key)
-    if key not in found.losses:
-        fit, _ = _fitted_choice(found, model, "search", choices, settings, training)
+    if key not in found.losses and known is not None:
+        found.losses[key], found.numbers[key] = known
+        if isinstance(known[0], tuple):
+            fit = _UnheldFit(row=model, number=known[1])
+            _keep_if_best(found, key, fit)
+            if keep is not None:
+                found.loss_draws[key] = None
+    elif key not in found.losses:
+        with fit_numbers.fits_asked_for() as asked:
+            fit, _ = _fitted_choice(found, model, "search", choices, settings, training)
+        found.numbers[key] = asked.last
         draws = []
         found.losses[key] = None if fit is None else _loss_of(found.rows, validation, [fit],
                                                               draws=draws)
@@ -285,12 +317,26 @@ def _score_on_validation(found: _SearchRows, model: str, choices: dict[str, str]
             _keep_if_best(found, key, fit)
         if keep is not None and draws:
             found.loss_draws[key] = np.concatenate(draws)
+    else:
+        fit_numbers.ask_again(found.numbers.get(key))
     if keep is not None and fit is not None:
         keep(key, fit)
     return found.losses[key]
 
 
-def _keep_if_best(found: _SearchRows, key: tuple[object, ...], fit: FittedModel) -> None:
+def _refitted_if_unheld(found: _SearchRows, fit: FittedModel | _UnheldFit, set_name: str,
+                        choices: dict[str, str], settings: dict[str, object],
+                        training: np.ndarray) -> FittedModel | None:
+    """The `fit` held, made again under its number, its list named `set_name`, where the search
+    was stopped since; None where it can't be."""
+    if not isinstance(fit, _UnheldFit):
+        return fit
+    with fit_numbers.reuse_number(fit.number):
+        return _fitted_choice(found, fit.row, set_name, choices, settings, training)[0]
+
+
+def _keep_if_best(found: _SearchRows, key: tuple[object, ...], fit: FittedModel | _UnheldFit
+                  ) -> None:
     """Keep `fit` as its model's best in `found.best_fits` where it read every Training row
     and was scored on every Validation row with a smaller loss than the best kept."""
     loss = found.losses.get(key)
@@ -306,7 +352,7 @@ def _keep_if_best(found: _SearchRows, key: tuple[object, ...], fit: FittedModel)
 def _seed_plain_losses(found: _SearchRows, plain: list[FittedModel]) -> None:
     """Score each plain fit of a model on every Predictor offered or the pruned list as the
     search's candidate at the plain fit's choices, with the Run file's settings, so the
-    search reads its loss rather than fitting it again."""
+    search reads its loss rather than fitting it again. Each goes in the search's record."""
     for fit in plain:
         if fit.predictor_set not in ("full", "pruned"):
             continue
@@ -317,6 +363,12 @@ def _seed_plain_losses(found: _SearchRows, plain: list[FittedModel]) -> None:
             continue
         found.losses[key] = _loss_of(found.rows, found.validation, [fit])
         found.plain_fits[key] = fit
+        found.numbers[key] = fit.number
+        score, interval = None, None
+        if isinstance(found.losses[key], tuple):
+            score, interval = found.losses[key]
+        found.record.add(moves.FIT, moves.PLAIN_STEP, fit.row, fit.predictor_set, score=score,
+                         interval=interval, number=fit.number)
         _keep_if_best(found, key, fit)
 
 
@@ -348,6 +400,8 @@ def _loss_of(rows: ModelRows, positions: np.ndarray, fits: list[FittedModel], *,
                                                       observe=observe)["loss"]
     if not all(np.isfinite([point, low, high])):
         return None
+    if len(fits) == 1:
+        fit_numbers.record_loss(fits[0].number, point, (low, high))
     return point, (low, high)
 
 
@@ -388,16 +442,34 @@ def _stage_loss(found: _SearchRows, stage: str, stand_in: str, choices: dict[str
     """A stand-in's Validation loss at one option of a stage, or kNN's with one of its own
     lists (`moves.OfferedMove.fit`), its settings the search's stand-in's where they
     are this model's."""
-    keep = None
-    # The class balance stage comes after the stand-ins' comparison of Predictor lists.
-    if stage != moves.CLASS_BALANCE_STAGE:
-        every_predictor = choices | {search.PREDICTORS_STAGE: search.EVERY_PREDICTOR}
-        keep = partial(_keep_to_compare, found, stand_in,
-                       _fit_key(found, stand_in, every_predictor,
-                                _stand_in_settings(stand_in), training, validation))
     return found.lines.fitted(stage, partial(
         _score_on_validation, found, stand_in, choices, _stand_in_settings(stand_in), training,
-        validation, keep=keep))
+        validation, keep=_stage_keep(found, stage, stand_in, choices, training, validation)))
+
+
+def _stage_keep(found: _SearchRows, stage: str, stand_in: str, choices: dict[str, str],
+                training: np.ndarray, validation: np.ndarray
+                ) -> Callable[[tuple[object, ...], FittedModel | _UnheldFit], None] | None:
+    """What keeps a stand-in's fit at a `stage` for its comparison of Predictor lists
+    (`_keep_to_compare`), or None at a stage after it."""
+    # The class balance stage comes after the stand-ins' comparison of Predictor lists.
+    if stage == moves.CLASS_BALANCE_STAGE:
+        return None
+    every_predictor = choices | {search.PREDICTORS_STAGE: search.EVERY_PREDICTOR}
+    return partial(_keep_to_compare, found, stand_in,
+                   _fit_key(found, stand_in, every_predictor, _stand_in_settings(stand_in),
+                            training, validation))
+
+
+def _recall_stage_loss(found: _SearchRows, stage: str, stand_in: str, choices: dict[str, str],
+                       _settings: dict[str, int], training: np.ndarray, validation: np.ndarray,
+                       score: tuple[float, tuple[float, float]] | ScoreRefusal | None,
+                       number: int | None) -> None:
+    """Take up what `_stage_loss` gave in an earlier sitting (`moves.OfferedMove.recall`)."""
+    _score_on_validation(
+        found, stand_in, choices, _stand_in_settings(stand_in), training, validation,
+        keep=_stage_keep(found, stage, stand_in, choices, training, validation),
+        known=(score, number))
 
 
 def _settings_text(settings: dict[str, int | float | str]) -> str:
@@ -413,7 +485,7 @@ def _stand_in_settings(stand_in: str) -> dict[str, int]:
 
 
 def _keep_to_compare(found: _SearchRows, stand_in: str, full_key: tuple[object, ...],
-                     key: tuple[object, ...], fit: FittedModel) -> None:
+                     key: tuple[object, ...], fit: FittedModel | _UnheldFit) -> None:
     """Keep the stage fit `fit`, told apart by `key`, where the stand-in's comparison of
     Predictor lists may read it: the one on every Predictor at its choices so far
     (`full_key`) and the best of the others. The best of a stage is the next stage's fit at
@@ -435,12 +507,13 @@ def _keep_to_compare(found: _SearchRows, stand_in: str, full_key: tuple[object, 
 def _held_stage_fit(found: _SearchRows, stand_in: str, choices: dict[str, str],
                     settings: dict[str, int | float | str], training: np.ndarray,
                     validation: np.ndarray) -> FittedModel | None:
-    """A model's stage fit at `choices` and `settings`, fitted again only where a stopped search
-    no longer holds it; None where it can't be."""
+    """A model's stage fit at `choices` and `settings`, fitted again where the search no longer
+    holds it; None where it can't be."""
     key = _fit_key(found, stand_in, choices, settings, training, validation)
     scored_fits = found.fits_to_compare.get(stand_in, {})
     if key in scored_fits:
-        return scored_fits[key][1]
+        return _refitted_if_unheld(found, scored_fits[key][1], "search", choices, settings,
+                                   training)
     if key in found.plain_fits:
         return found.plain_fits[key]
     fit, _ = _fitted_choice(found, stand_in, "search", choices, settings, training)
@@ -485,13 +558,15 @@ def _offered_moves_of(found: _SearchRows) -> list[moves.OfferedMove]:
             offered.append(moves.OfferedMove(
                 move=move, options=() if offer is None else offer.options,
                 fit=partial(_own_loss, found, move), compare=partial(_own_gain, found, move),
-                models_of=partial(_models_trying, found, move), **offer_fields))
+                models_of=partial(_models_trying, found, move),
+                recall=partial(_recall_own_loss, found, move), **offer_fields))
             continue
         offered.append(moves.OfferedMove(
             move=move, options=found.options.get(move.name, ()),
             fit=partial(_stage_loss, found), compare=partial(_list_gain, found),
             options_at=(partial(found.distinct_options, move) if move.merges_same_reads
-                        else None), **offer_fields))
+                        else None),
+            recall=partial(_recall_stage_loss, found), **offer_fields))
     return offered
 
 
@@ -516,12 +591,31 @@ def _own_loss(found: _SearchRows, move: moves.Move, stage: str, model: str,
               ) -> tuple[float, tuple[float, float]] | ScoreRefusal | None:
     """`model`'s Validation loss at one option of a `move` it tries for itself, at the Run
     file's settings as its plain fit has them, both fits held until they are compared."""
-    settings = found.rows.settings.get(model, {})
-    keep = partial(_keep_to_compare, found, model,
-                   _fit_key(found, model, choices | {move.name: move.kept_option}, settings,
-                            training, validation))
     return found.lines.fitted(stage, partial(
-        _score_on_validation, found, model, choices, settings, training, validation, keep=keep))
+        _score_on_validation, found, model, choices, found.rows.settings.get(model, {}),
+        training, validation,
+        keep=_own_keep(found, move, model, choices, training, validation)))
+
+
+def _own_keep(found: _SearchRows, move: moves.Move, model: str, choices: dict[str, str],
+              training: np.ndarray, validation: np.ndarray
+              ) -> Callable[[tuple[object, ...], FittedModel | _UnheldFit], None]:
+    """What keeps `model`'s fits at the options of a `move` it tries for itself until they are
+    compared (`_keep_to_compare`)."""
+    return partial(_keep_to_compare, found, model,
+                   _fit_key(found, model, choices | {move.name: move.kept_option},
+                            found.rows.settings.get(model, {}), training, validation))
+
+
+def _recall_own_loss(found: _SearchRows, move: moves.Move, _stage: str, model: str,
+                     choices: dict[str, str], _settings: dict[str, int], training: np.ndarray,
+                     validation: np.ndarray,
+                     score: tuple[float, tuple[float, float]] | ScoreRefusal | None,
+                     number: int | None) -> None:
+    """Take up what `_own_loss` gave in an earlier sitting (`moves.OfferedMove.recall`)."""
+    _score_on_validation(found, model, choices, found.rows.settings.get(model, {}), training,
+                         validation, keep=_own_keep(found, move, model, choices, training,
+                                                    validation), known=(score, number))
 
 
 def _own_gain(found: _SearchRows, move: moves.Move, model: str, current: dict[str, str],

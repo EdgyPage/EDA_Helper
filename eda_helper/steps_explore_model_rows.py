@@ -7,7 +7,7 @@ the overall scores carry.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
 from itertools import chain
 from pathlib import Path
@@ -15,17 +15,16 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from . import bayesian_network
+from . import bayesian_network, fit_numbers
 from .augmentation import balanced_row_count_of
 from .branch import Branch
-from .checkpoints import ModelsCheckpoints, fingerprint_of, rows_fingerprint
+from .checkpoints import ModelsCheckpoints
 from .cache import read_column_index
 from .clean_dataset import (LEFT_OUT_COLUMN, PART_COLUMN, PARTS, VALIDATION, open_clean_dataset,
                             unit_key_codes_column_of)
+from .fit_numbers import DesignFingerprints
 from .graph import CausalGraph
 from .missing_data import filled_n_text
-from .paths import toolbox_version
-from .records import Sample
 from .refusals import Refused
 from .run_plan import BASELINE_ROW
 from .steps_explore import SEED, _column_types_of, _every_predictor_in, _opened_columns
@@ -64,59 +63,13 @@ class FitCheckpoints:
     runner's `save` and `load` of a fit's file, so a kept fit lives on disk, not in memory.
     `save` writes a Target's fit and gives its file's hash; `load` gives the fit of a Target's
     model on a list of Predictors, by their names, from a file that still has that hash, or
-    None. Without a run folder nothing is kept. The later steps get only `load`, so a fit
-    made there leaves the models step's files and Checkpoints untouched."""
+    None, given the fit's number too, which its file is named by. Without a run folder nothing
+    is kept. The later steps get only `load`, so a fit made there leaves the models step's files
+    and Checkpoints untouched."""
 
     run_folder: Path | None
     save: Callable[[str, FittedModel], str] | None = None
-    load: Callable[[str, str, str, str], FittedModel | None] | None = None
-
-
-class DesignFingerprints:
-    """The fingerprints of fits' designs (`of`), each array's hash worked out once, however
-    many fits on one Target read it."""
-
-    def __init__(self) -> None:
-        self._hashes: dict[int, tuple[np.ndarray, str]] = {}
-
-    def of(self, rows: ModelRows, names: Sequence[str], fitted: Mapping[str, object]) -> str:
-        """The fingerprint of what a fit on `rows` reads: the Target and its values, each
-        row's part, Unit, fill marks and weight, the stated samples, the seed and confidence
-        level, the causal graph's version, the Predictors `names` with each one's levels and
-        values, the fills and generated columns among them, `fitted` (JSON values, such as
-        the model and its settings) and the Toolbox's version. Two fits of one fingerprint
-        are the same fit."""
-        sections = {
-            "target": [rows.target, rows.target_type, rows.classes, self._hash(rows.values)],
-            "rows": [self._hash(rows.part), self._hash(rows.units), self._hash(rows.filled),
-                     self._hash(rows.weights)],
-            "samples": [self._sample(rows.sample), self._sample(rows.quantile_sample)],
-            "seed": int(rows.seed), "level": float(rows.level),
-            "fills": [[fill.column, fill.how, str(fill.value), fill.indicator]
-                      for fill in rows.fills if fill.column in names],
-            "generated": sorted(rows.generated.intersection(names)),
-            "graph": rows.graph_version,
-            "predictors": [[name, rows.levels.get(name), self._hash(rows.predictors[name])]
-                           for name in names],
-            "fitted": fitted}
-        return fingerprint_of("fit", [], sections, toolbox_version(), earlier_fingerprint="")
-
-    def _sample(self, sample: Sample) -> list[object]:
-        """What tells `sample` apart: its rows' hash, its population and size, its method and
-        seed."""
-        return [self._hash(sample.rows), int(sample.population), int(sample.size),
-                sample.method, int(sample.seed)]
-
-    def _hash(self, array: np.ndarray | None) -> str | None:
-        """`array`'s hash (`rows_fingerprint`), worked out once for each array, or None for
-        none."""
-        if array is None:
-            return None
-        held = self._hashes.get(id(array))
-        if held is None or held[0] is not array:
-            held = array, rows_fingerprint(array)
-            self._hashes[id(array)] = held
-        return held[1]
+    load: Callable[[str, str, str, str, int | None], FittedModel | None] | None = None
 
 
 def _fit_with_shared_sample(fit: FittedModel, rows: ModelRows) -> FittedModel:
@@ -184,18 +137,25 @@ class TargetFits:
             return None
         kept, design = self._checkpoints_and_design(row, rows, set_name, candidate)
         record = kept.read((row.name, set_name), design, quiet=self.saved.save is None)
-        if record is None or "sha256" not in record:
+        # One saved before fits had numbers is made again where they have.
+        if (record is None or "sha256" not in record
+                or (record.get("number") is None and fit_numbers.are_numbered())):
             return None
+        number = record.get("number")
         messages = record.get("warnings")
         sha256 = record["sha256"]
         if (not isinstance(messages, list) or not all(isinstance(s, str) for s in messages)
                 or (sha256 is not None and not isinstance(sha256, str))):
             return None
-        if sha256 is None:
-            return None, messages
-        fit = self.saved.load(rows.target, row.name, set_name, sha256)
+        fit = None
+        if sha256 is not None:
+            fit = self.saved.load(rows.target, row.name, set_name, sha256, number)
+            if fit is None:
+                return None
+        if number is not None:
+            fit_numbers.count_begun([number])
         if fit is None:
-            return None
+            return None, messages
         # The models step needs the very object the runner recorded for its final write.
         if self.saved.save is None:
             fit = _fit_with_shared_sample(fit, rows)
@@ -211,7 +171,9 @@ class TargetFits:
         kept, design = self._checkpoints_and_design(row, rows, set_name, candidate)
         fit, warnings = made
         sha256 = None if fit is None else self.saved.save(rows.target, fit)
-        kept.write((row.name, set_name), design, {"sha256": sha256, "warnings": warnings})
+        kept.write((row.name, set_name), design, {
+            "sha256": sha256, "warnings": warnings,
+            "number": fit_numbers.latest_number() if fit is None else fit.number})
 
     def progress(self) -> str:
         """The name of the Progress line as the last fit ends."""

@@ -3,9 +3,9 @@ predictors)` loads the model the run saved, or fits it again exactly where the i
 libraries can't read the saved file, and returns it with its `card`; and the one loader,
 `load_model_file`, opens only a file inside the Study's own runs whose hash matches.
 
-The run saved each fitted model as `<run>/models/<target>/<model>-<predictors>.pkl`, outside
+The run saved each fitted model as `<run>/models/<target>/model-<number>.pkl`, outside
 the Data packet, and kept each file's SHA-256 in `<run>/models/models.json`, which maps the
-file's path under `models/` (such as `late/logit-full.pkl`) to its hash, and on its Model card
+file's path under `models/` (such as `late/model-7.pkl`) to its hash, and on its Model card
 (`sha256`).
 
 The tests run one short explore run to its end, on a small synthetic Study of orders the test
@@ -202,7 +202,8 @@ def model_of(saved: FinishedRun, target: str, model: str, predictors: str = "ful
 
 def saved_file(run_folder: Path, target: str, model: str, predictors: str = "full") -> Path:
     """The file the run saved `target`'s `model` fitted on `predictors` in."""
-    return run_folder / "models" / target / f"{model}-{predictors}.pkl"
+    number = card_copy(run_folder, target, model, predictors)["number"]
+    return run_folder / "models" / target / f"model-{number}.pkl"
 
 
 def recorded_hashes(run_folder: Path) -> dict[str, str]:
@@ -216,6 +217,14 @@ def card_copy(run_folder: Path, target: str, model: str, predictors: str = "full
     """The JSON copy of a model's Model card in the run's Data packet."""
     path = card_file(run_folder, target, model, predictors)
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def fit_saved_at(run_folder: Path, path: str) -> tuple[str, str, str]:
+    """The Target, model and list of Predictors of the fit at `path` under `models/`."""
+    cards = [json.loads(file.read_text(encoding="utf-8"))
+             for file in (run_folder / "packet" / "model-card").glob("*.json")]
+    (card,) = [card for card in cards if f"{card['target']}/model-{card['number']}.pkl" == path]
+    return card["target"], card["model"], card["predictor_set"]
 
 
 def card_file(run_folder: Path, target: str, model: str, predictors: str = "full") -> Path:
@@ -235,7 +244,7 @@ def unreadable_by_the_libraries(run_folder: Path, target: str, model: str) -> No
     path.write_bytes(UNREADABLE)
     sha256 = sha256_of(path)
     hashes = recorded_hashes(run_folder)
-    hashes[f"{target}/{model}-full.pkl"] = sha256
+    hashes[f"{target}/{path.name}"] = sha256
     (run_folder / "models" / "models.json").write_text(json.dumps(hashes), encoding="utf-8")
     card = card_copy(run_folder, target, model)
     card["sha256"] = sha256
@@ -655,8 +664,7 @@ def test_every_saved_model_loads_with_its_card_the_same_as_its_json_copy(
     saved_files = recorded_hashes(saved.run_folder)
     assert saved_files
     for path, sha256 in saved_files.items():
-        target, name = path.removesuffix(".pkl").split("/")
-        model, predictors = name.rsplit("-", 1)
+        target, model, predictors = fit_saved_at(saved.run_folder, path)
         fitted, _ = model_of(saved, target, model, predictors)
         assert fitted.card == card_copy(saved.run_folder, target, model, predictors), path
         assert fitted.card["sha256"] == sha256, path
@@ -668,8 +676,7 @@ def test_every_saved_model_has_weights_beside_it_that_predict_without_the_toolbo
     its Model card in the packet, and alone they predict the Validation rows as it did."""
     expected, kinds = {}, {}
     for path in recorded_hashes(saved.run_folder):
-        target, name = path.removesuffix(".pkl").split("/")
-        model, predictors = name.rsplit("-", 1)
+        target, model, predictors = fit_saved_at(saved.run_folder, path)
         file = saved.run_folder / "models" / path
         card = card_copy(saved.run_folder, target, model, predictors)
         assert card["weight_files"] == {
@@ -679,7 +686,7 @@ def test_every_saved_model_has_weights_beside_it_that_predict_without_the_toolbo
         rows = predictions.read_model_rows(saved.run_folder, card)
         positions = np.flatnonzero(rows.part == suite_models.VALIDATION)
         fit = model_of(saved, target, model, predictors)[0]._fit
-        case = f"{target}-{name}"
+        case = f"{target}-{model} ({predictors})"
         # The baseline reads no Predictor, so any columns tell it how many rows there are.
         read = fit.predictors if fit.predictors else list(rows.predictors)
         add_case(tmp_path / "cases", case, file, columns_at(rows, read, positions))
@@ -900,7 +907,7 @@ def test_two_identical_fits_save_the_same_file_and_load_to_the_same_predictions(
         run_folder.mkdir(parents=True)
         (run_folder / "run.json").write_text("{}", encoding="utf-8")
         path = (run_folder / predictions.MODELS_FOLDER
-                / predictions.model_path_of("grade", "ordered_logit", "full"))
+                / predictions.model_path_of("grade", "ordered_logit", "full", None))
         state = np.random.get_state()
         try:
             np.random.seed(seed)

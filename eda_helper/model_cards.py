@@ -55,7 +55,8 @@ from dataclasses import asdict, dataclass, replace
 import numpy as np
 import pandas as pd
 
-from . import encodings, features, group_features, interactions, locations, text_features
+from . import (encodings, features, fit_numbers, group_features, interactions, locations,
+               text_features)
 from .artifacts import artifact_id_of, id_name_of, json_number_of
 from .augmentation import Oversampling, training_fit_of
 from .bayesian_network import NetworkFit
@@ -148,6 +149,46 @@ def model_id_of(target: str, model: str) -> str:
     `<target>-ols-full`, its Model card's name in the Data packet, which the run log, the
     leaderboard and its Replay script give it too. Its card names its weights' files."""
     return card_id_of(target, model).removeprefix(f"{CARD_PREFIX}:")
+
+
+# Which Predictors a fit reads, or what it is for, by its list's name or its purpose, as its
+# full name says it.
+_READS_IN_WORDS = {
+    "full": "every Predictor offered", "pruned": "the pruned list of Predictors",
+    "with interactions": "every Predictor offered and the accepted interactions",
+    fit_numbers.SEARCH: "{count} tried by the search",
+    fit_numbers.LEARNING_CURVE: "{count} for a learning curve",
+    fit_numbers.FEATURE_CHECK: "{count} to check a feature",
+    fit_numbers.INTERACTION_SCREEN: "{count} to look for interactions",
+    fit_numbers.LIST_SCREEN: "{count} to choose a list of Predictors",
+    fit_numbers.GRAPH_NODE: "{count} of the Causal graph"}
+
+
+def full_name_of(model: str, target: str, listed: str, predictors: int,
+                 settings: dict[str, object]) -> str:
+    """The name in plain words of a fit of `model` for `target`, beside its number wherever a
+    person reads: which Predictors it reads, or how many `predictors` and what it is for
+    (`listed`, its list's name or a purpose of `fit_numbers`), and each of its `settings` that
+    isn't the default."""
+    # A fit on the columns of the first few Nodes is named by them: "first 2 Nodes".
+    count = count_of(predictors, "Predictor")
+    read = _READS_IN_WORDS.get(listed, f"the {listed}").format(count=count)
+    if listed.startswith("searched "):
+        read = f"the search's list {listed.removeprefix('searched ')}, of {count}"
+    vetted = SETTINGS.get(model, {})
+    changed = [vetted[name].shown_as(value) for name, value in settings.items()
+               if name in vetted and value != vetted[name].default]
+    name = f"{model_row(model).title} for {target} on {read}"
+    if not predictors:
+        name = f"{model_row(model).title} for {target}, which reads no Predictor"
+        if listed != "full":
+            name += f", fitted with the models on {read}"
+    return f"{name} ({', '.join(changed)})" if changed else name
+
+
+def full_name_of_fit(fit: FittedModel, target: str, settings: dict[str, object]) -> str:
+    """`full_name_of` a model that has a Model card, `fit` at its `settings`."""
+    return full_name_of(fit.row, target, fit.predictor_set, len(fit.predictors), settings)
 
 
 def script_choices_of(card: dict[str, object]) -> dict[str, object]:
@@ -472,12 +513,16 @@ def _sample_json(sample: Sample | None) -> dict[str, object] | None:
 def _card_head_of(fit: FittedModel, *, target: str, seed: int, level: float,
                   chosen_by_only: bool, settings: list[dict[str, object]],
                   predictors: list[dict[str, object]]) -> dict[str, object]:
-    """What every card holds first: its identifier (`model_id_of`), Target, model, list, seed,
+    """What every card holds first: its fit's number in the run and its full name
+    (`full_name_of`), its older identifier (`model_id_of`), Target, model, list, seed,
     confidence level, sample, whether `suite.only` chose it, its `settings` beside their
     defaults, its Predictors in order (`_predictor_json`), the software versions it was fitted
     on, and for a model that fits by iterating how each of its fits ended
     (`suite_models.SolverStop`)."""
-    head = {"model_id": model_id_of(target, fit.name), "target": target, "model": fit.row,
+    head = {"number": fit.number,
+            "full_name": full_name_of_fit(fit, target, {
+                each["setting"]: each["value"] for each in settings}),
+            "model_id": model_id_of(target, fit.name), "target": target, "model": fit.row,
             "predictor_set": fit.predictor_set,
             "seed": seed, "level": level, "sample": _sample_json(fit.sample),
             "chosen_by_only": chosen_by_only, "settings": settings, "predictors": predictors,
@@ -909,12 +954,13 @@ def _interaction_predictors_of(rows: ModelRows, columns: dict[str, pd.Series],
 
 def fitted_on_list(rows: ModelRows, model: str, set_name: str, listed: list[str], method: str,
                    settings: dict[str, object], training: np.ndarray, *,
-                   straightened: dict[str, dict[str, object]] | None = None
-                   ) -> tuple[FittedModel | None, list[str]]:
+                   straightened: dict[str, dict[str, object]] | None = None,
+                   purpose: str | None = None) -> tuple[FittedModel | None, list[str]]:
     """`model` fitted on the Predictors `listed`, named `set_name`, at `settings`, with class
     balance `method`, on the Training rows at `training`; None, with the reason, where it
     can't be. Its n counts the real Training rows alone. Each number Predictor `straightened`
-    names is read through its power first, before any row is added to balance the classes."""
+    names is read through its power first, before any row is added to balance the classes.
+    `purpose` is `suite_models.fit_with_warnings`'s."""
     if straightened:
         rows = straightened_rows_of(rows, straightened)
     rows = replace(rows, predictor_sets={**rows.predictor_sets, set_name: listed},
@@ -923,12 +969,13 @@ def fitted_on_list(rows: ModelRows, model: str, set_name: str, listed: list[str]
     if fitting is None:
         return None, [f"{model_row(model).title} with {method.replace('_', ' ')} wasn't "
                       f"fitted: {warning}"]
-    fit, warnings = fit_with_warnings(model_row(model), fitting, set_name)
+    fit, warnings = fit_with_warnings(model_row(model), fitting, set_name, purpose=purpose)
     if fit is not None and method != "none":
         # The rows added to the fit are never counted: its n is the real Training rows'.
         real = fitting_rows_of(rows, training)
         fit = replace(fit, rows_used=min(fit.rows_used, len(training)),
                       sample=None if fit.sample is None else real.sample)
+        fit_numbers.record_rows(fit.number, fit.rows_used, fit.sample)
     if fit is not None and straightened:
         fit = replace(fit, straightened=straightened)
     return fit, warnings

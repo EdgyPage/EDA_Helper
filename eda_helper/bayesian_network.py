@@ -13,6 +13,7 @@ import pandas as pd
 
 from . import suite_models
 from .costs import StatedCost, method_cost_of
+from .fit_numbers import GRAPH_NODE
 from .graph import CausalGraph, causal_graph_files, columns_of, parents_of, read_causal_graph
 from .intervals import estimate_with_unit_interval_of, estimates_with_unit_intervals_of
 from .refusals import Refused, refuse
@@ -150,7 +151,8 @@ def fit_network(columns: Mapping[str, pd.Series], graph: CausalGraph, *,
         cost = _regression_cost(row.name, rows)
         operations += cost.operations
         memory += cost.memory_bytes
-        fit, messages = suite_models.fit_with_warnings(row, rows, "full")
+        fit, messages = suite_models.fit_with_warnings(row, rows, "full",
+                                                       purpose=GRAPH_NODE)
         warnings.extend(f"{graph.version}, {column!r}: {message}" for message in messages)
         if fit is not None:
             fits[column] = _compact_fit(fit, keep_sample=column == keep_rows_for)

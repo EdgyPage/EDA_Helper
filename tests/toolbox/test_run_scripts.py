@@ -21,6 +21,7 @@ The Study and its run are `test_predict_script.py`'s.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import re
 import shutil
@@ -32,15 +33,16 @@ from pathlib import Path
 import pytest
 
 from eda_helper import (predict_script, predict_script_text, replay_estimates, replay_recipe,
-                        replay_script, report_explore_leaderboards, steps_explore_models)
+                        replay_script, report_explore_leaderboards, run_log,
+                        steps_explore_models)
 from eda_helper.guide import entries_of
 from eda_helper.predict_script import no_script_lines, scripts_html
 from eda_helper.refusals import Refused
 from eda_helper.run_log.actions import ACTIONS
 from explore_walks import (decide_warned, fewer_resamples, go_to_the_end, opened_run,
                            printed_by)
-from report_checks import (Element, elements_of, links, published_text, text_of, topic_path,
-                           tree_of)
+from report_checks import (Element, elements_of, file_names_in, links, published_text, text_of,
+                           topic_path, tree_of)
 from test_predict_script import (FUEL, LATE, VALUE_LINE, Explored, explored, planned_run,
                                  small_walk)
 
@@ -81,7 +83,8 @@ def test_every_script_is_built_again_the_same_from_its_recipe_alone(explored: Ex
     packet = explored.run_folder / "packet"
     before = scripts_in(packet)
     models = models_in(before)
-    assert {LATE, FUEL, VALUE_LINE} <= set(models)
+    names = file_names_in(packet)
+    assert {names[model] for model in (LATE, FUEL, VALUE_LINE)} <= set(models)
     for name in before:
         if name.endswith(".py"):
             (packet / name).unlink()
@@ -99,21 +102,24 @@ def test_every_script_is_built_again_the_same_from_its_recipe_alone(explored: Ex
 
 
 def test_a_script_built_again_follows_its_recipe(explored: Explored) -> None:
-    recipe = explored.run_folder / "packet" / "replay" / f"{LATE}.json"
+    packet = explored.run_folder / "packet"
+    name = file_names_in(packet)[LATE]
+    recipe = packet / "replay" / f"{name}.json"
     content = json.loads(recipe.read_text(encoding="utf-8"))
     content["published"][0]["value"] = 0.123456789
     recipe.write_text(json.dumps(content), encoding="utf-8")
     build_scripts(explored, LATE)
-    module = replay_script.functions_module_of(LATE)
+    module = replay_script.functions_module_of(name)
     assert "0.123456789" in recipe.with_name(f"{module}.py").read_text(encoding="utf-8")
 
 
 def test_a_model_with_one_recipe_gets_that_script_alone(explored: Explored) -> None:
     packet = explored.run_folder / "packet"
-    for path in (packet / "predict").glob(f"{LATE}-predict.*"):
+    name = file_names_in(packet)[LATE]
+    for path in (packet / "predict").glob(f"{name}-predict.*"):
         path.unlink()
-    assert build_scripts(explored, LATE) == [packet / "replay" / f"{LATE}.py"]
-    assert not (packet / "predict" / f"{LATE}-predict.py").exists()
+    assert build_scripts(explored, LATE) == [packet / "replay" / f"{name}.py"]
+    assert not (packet / "predict" / f"{name}-predict.py").exists()
 
 
 def test_a_name_with_no_recipe_is_refused_with_the_names_there_are(explored: Explored) -> None:
@@ -123,6 +129,46 @@ def test_a_name_with_no_recipe_is_refused_with_the_names_there_are(explored: Exp
     assert "late-crystal_ball-full" in str(refused.value)
     assert LATE in str(refused.value)
     assert scripts_in(explored.run_folder / "packet") == before
+
+
+def test_a_model_s_scripts_are_named_by_its_number_and_built_by_it_or_its_older_name(
+        explored: Explored) -> None:
+    card = explored.card(FUEL)
+    by_number = build_scripts(explored, str(card["number"]))
+    assert [path.name for path in by_number] == [
+        f"model-{card['number']}.py", f"model-{card['number']}-predict.py"]
+    assert build_scripts(explored, FUEL) == by_number
+    # A script opens with the name a person reads.
+    for path in by_number:
+        assert card["full_name"] in " ".join(path.read_text(encoding="utf-8").split())
+
+
+def test_the_leaderboards_and_the_cards_show_a_model_s_number_beside_its_full_name(
+        small_walk: Explored) -> None:
+    card = small_walk.card(FUEL)
+    number, full_name = card["number"], card["full_name"]
+    page = tree_of(topic_path(small_walk.run_folder, "model_selection").read_text(
+        encoding="utf-8"))
+    named = [" ".join(text_of(row).split()) for row in elements_of(page) if row.tag == "tr"]
+    assert [row for row in named if full_name in row and re.search(rf"\b{number}\b", row)]
+    shown = [" ".join(text_of(each).split())
+             for each in elements_of(tree_of(published_text(small_walk.run_folder)))
+             if "model-card" in each.classes()]
+    assert [text for text in shown if full_name in text and re.search(rf"\b{number}\b", text)]
+
+
+def test_the_log_of_a_run_from_before_the_numbers_still_gives_its_recipe_under_its_name(
+        small_walk: Explored) -> None:
+    rows = []
+    for row in run_log.read_log(small_walk.run_folder / "packet"):
+        if row.action == "model_tried":
+            continue
+        parameters = {name: value for name, value in row.parameters.items()
+                      if name not in ("fit", "decision")}
+        rows.append(dataclasses.replace(row, parameters=parameters))
+    recipe = replay_recipe.recipe_from_log(rows, FUEL)
+    assert recipe["model"] == FUEL
+    assert recipe["steps"] and recipe["published"]
 
 
 def test_a_run_with_no_packet_is_refused_and_told_what_to_do(explored: Explored) -> None:
@@ -177,7 +223,7 @@ def test_the_trace_has_a_line_for_each_recipe_and_what_was_built_from_it(small_w
                                                                          ) -> None:
     packet = small_walk.run_folder / "packet"
     files = scripts_in(packet)
-    assert f"predict/{LATE}-predict.json" in files
+    assert f"predict/{file_names_in(packet)[LATE]}-predict.json" in files
     trace = json.loads((packet / "trace.json").read_text(encoding="utf-8"))["files"]
     assert {name: trace.get(name) for name in files} == {
         name: {"sha256": sha256(held).hexdigest(), "step": "report"}
@@ -249,7 +295,8 @@ def test_a_step_the_builder_does_not_know_costs_one_model_its_replay_script_alon
     monkeypatch.delitem(replay_script.STEPS, LOGIT_STEP)
     printed = published_again(explored)
     after = scripts_in(explored.run_folder / "packet")
-    assert_only_lost(before, after, {f"replay/{LATE}.py"})
+    name = file_names_in(explored.run_folder / "packet")[LATE]
+    assert_only_lost(before, after, {f"replay/{name}.py"})
     # Which model and which step, in each place a person looks.
     assert lines_with(printed, LATE, LOGIT_STEP)
     readme = readme_of(explored.run_folder)
@@ -257,11 +304,11 @@ def test_a_step_the_builder_does_not_know_costs_one_model_its_replay_script_alon
     card = card_of(explored.run_folder, LATE)
     assert NO_SCRIPT in card
     assert LOGIT_STEP in card
-    assert f"predict/{LATE}-predict.py" in card
+    assert f"predict/{name}-predict.py" in card
     assert NO_SCRIPT not in card_of(explored.run_folder, "late-shallow_tree-full")
     decided = published_text(explored.run_folder)
     for text in (readme, decided):
-        assert f"replay/{LATE}.py" not in text
+        assert f"replay/{name}.py" not in text
     # The Leaderboard marks it, and keeps every number.
     rows = leaderboard_rows_of(explored.run_folder)
     assert set(rows) == set(rows_before)
@@ -277,8 +324,9 @@ def test_a_step_the_builder_does_not_know_costs_a_model_its_predicting_script_al
     before = scripts_in(explored.run_folder / "packet")
     monkeypatch.delitem(predict_script_text.STEPS, LAG_STEP)
     printed = published_again(explored)
+    names = file_names_in(explored.run_folder / "packet")
     assert_only_lost(before, scripts_in(explored.run_folder / "packet"),
-                     {f"predict/{model}-predict.py" for model in LAG_MODELS})
+                     {f"predict/{names[model]}-predict.py" for model in LAG_MODELS})
     readme = readme_of(explored.run_folder)
     for model in LAG_MODELS:
         assert lines_with(printed, model, LAG_STEP)
@@ -286,8 +334,8 @@ def test_a_step_the_builder_does_not_know_costs_a_model_its_predicting_script_al
         card = card_of(explored.run_folder, model)
         assert "no script that predicts" in card
         assert LAG_STEP in card
-        assert f"replay/{model}.py" in card
-        assert f"predict/{model}-predict.py" not in readme
+        assert f"replay/{names[model]}.py" in card
+        assert f"predict/{names[model]}-predict.py" not in readme
     assert "no script that predicts" not in card_of(explored.run_folder, LATE)
     for model, held in leaderboard_rows_of(explored.run_folder).items():
         for row in held:
@@ -457,9 +505,10 @@ def test_a_log_that_lacks_a_value_costs_its_own_models_their_scripts_alone(
     before = scripts_in(explored.run_folder / "packet")
     change_the_log(explored.run_folder, change)
     printed = published_again(explored)
+    names = file_names_in(explored.run_folder / "packet")
     assert_only_lost(before, scripts_in(explored.run_folder / "packet"), {
-        file for model in lost for file in (f"replay/{model}.py",
-                                            f"predict/{model}-predict.py")})
+        file for model in lost for file in (f"replay/{names[model]}.py",
+                                            f"predict/{names[model]}-predict.py")})
     for model in lost:
         assert lines_with(printed, model, named)
         assert lines_with(readme_of(explored.run_folder), model, named)
@@ -480,12 +529,13 @@ def test_a_script_that_can_not_be_built_again_stays_as_it_was_and_the_other_is_b
         explored: Explored, monkeypatch: pytest.MonkeyPatch) -> None:
     packet = explored.run_folder / "packet"
     before = scripts_in(packet)
-    (packet / "predict" / f"{LATE}-predict.py").unlink()
+    name = file_names_in(packet)[LATE]
+    (packet / "predict" / f"{name}-predict.py").unlink()
     monkeypatch.delitem(replay_script.STEPS, LOGIT_STEP)
     with pytest.raises(Refused) as refused:
         build_scripts(explored, LATE)
     assert LOGIT_STEP in str(refused.value)
-    assert f"{LATE}-predict.py was built" in str(refused.value)
+    assert f"{name}-predict.py was built" in str(refused.value)
     assert scripts_in(packet) == before
 
 
@@ -517,7 +567,7 @@ def test_the_report_says_what_a_match_shows_and_which_column_marks_a_row_unlike_
 
 def test_a_predicting_script_opens_with_the_column_to_filter_on_first(explored: Explored
                                                                       ) -> None:
-    script = explored.run_folder / "packet" / "predict" / f"{LATE}-predict.py"
+    script = explored.script(LATE)
     opening = " ".join(script.read_text(encoding="utf-8").split('"""')[1].split())
     assert "Filter on its column `outside_training` first" in opening
 

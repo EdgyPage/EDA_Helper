@@ -46,6 +46,7 @@ from .period_search import OUTSIDE, period_column_from_labels
 from .read import free_memory_bytes, rows_per_chunk
 from .records import CleaningScriptRecord, LineageEntry, Proposal
 from .refusals import Refused, refuse
+from .run_log.log import number_and_name_of, numbered_name_of
 from .run_file import MODEL_PREDICTOR_SETS, RUN_FOLDER_PATTERN, hash_of_file, read_run_file
 from .run_summary import REQUIREMENTS_FILE
 from .segments import SegmentCondition, rows_meeting
@@ -88,7 +89,11 @@ class FittedModel:
         card = self._card
         title = f"Model card: {card['model']} ({card['predictor_set']}) for {card['target']}"
         predictors = ", ".join(self._fit.predictors)
-        lines = [title, f"Predictors: {predictors}" if predictors else "No Predictors."]
+        lines = [title]
+        # A run from before 0.7 gave its fits no number.
+        if card.get("number") is not None:
+            lines.append(number_and_name_of(card["number"], card["full_name"]))
+        lines.append(f"Predictors: {predictors}" if predictors else "No Predictors.")
         if "formula" in card:
             lines.extend([str(card["formula"]), f"Link function: {card['link']}"])
         if card["settings"]:
@@ -198,9 +203,12 @@ class FittedModel:
         return copy.deepcopy(self._card)
 
 
-def model_path_of(target: str, model: str, predictors: str) -> Path:
-    """The file under `models/`, with a portable folder name for any Target."""
-    return model_target_folder_of(target) / f"{model}-{predictors}.pkl"
+def model_path_of(target: str, model: str, predictors: str, number: int | None) -> Path:
+    """The file under `models/` of a fit, named by its `number` in the run, or by its model and
+    list of Predictors for one saved before fits had numbers, with a portable folder name for
+    any Target."""
+    name = f"{model}-{predictors}" if number is None else numbered_name_of(number)
+    return model_target_folder_of(target) / f"{name}.pkl"
 
 
 def model_target_folder_of(target: str) -> Path:
@@ -213,9 +221,13 @@ def model_target_folder_of(target: str) -> Path:
 
 
 def write_model_file(path: Path, fit: ModelFit) -> str:
-    """Save one fit outside the packet and return the SHA-256 of the exact saved file."""
+    """Save one fit outside the packet and return the SHA-256 of the exact saved file. Its
+    number is in its file's name and on its card, so the file holds none: two runs that made the
+    same fit leave the same file."""
     import pickle
 
+    if isinstance(fit, ModelFit):
+        fit = replace(fit, number=None)
     path.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=path.parent) as folder:
         pending = Path(folder) / path.name
@@ -320,11 +332,12 @@ def _card_and_fit_of(run_folder: Path, target: str, model: str,
     hashes = read_model_hashes(run_folder)
     if not isinstance(target, str) or not isinstance(model, str):
         refuse("Give the Target and model names as strings, as named in the Leaderboard.")
-    path = model_path_of(target, model, predictors)
-    if not PORTABLE_NAME.fullmatch(model) or path.as_posix() not in hashes:
+    name = model_name_of(model, predictors)
+    saved = _saved_files_of(run_folder, hashes, target)
+    if not PORTABLE_NAME.fullmatch(model) or name not in saved:
         _refuse_model_not_saved(run_folder, hashes, target, model)
-    card_id = card_id_of(target, model_name_of(model, predictors))
-    card = _read_packet_json(run_folder, card_id)
+    path = saved[name]
+    card = _read_packet_json(run_folder, card_id_of(target, name))
     sha256 = hashes[path.as_posix()]
     if card.get("sha256") != sha256:
         refuse(f"The Model card and models/models.json disagree on the saved {model}'s hash. "
@@ -347,9 +360,7 @@ def _refuse_model_not_saved(run_folder: Path, hashes: dict[str, str], target: st
                    "models.")
         refuse(f"This run has no saved models for {target}. Start a new explore run to "
                "fit and save its models.")
-    target_folder = model_target_folder_of(target)
-    names = sorted(_fit_name_of_path(Path(path))
-                   for path in hashes if Path(path).parent == target_folder)
+    names = sorted(_saved_files_of(run_folder, hashes, target))
     if not names:
         folders = {Path(path).parent for path in hashes}
         targets = sorted(_saved_target_names(run_folder, folders))
@@ -359,18 +370,42 @@ def _refuse_model_not_saved(run_folder: Path, hashes: dict[str, str], target: st
            f"{', '.join(names)}.")
 
 
-def _fit_name_of_path(path: Path) -> str:
-    """The Leaderboard name corresponding to a saved model's file."""
-    model, _, predictors = path.stem.rpartition("-")
-    return model_name_of(model, predictors)
+def _saved_files_of(run_folder: Path, hashes: dict[str, str], target: str) -> dict[str, Path]:
+    """The file under `models/` of each fit of `target` that the index `hashes` lists, by its
+    Leaderboard name. A file is named by its fit's number, which its Model card gives, or by its
+    model and list of Predictors in a run from before fits had numbers."""
+    folder = model_target_folder_of(target)
+    files = [path for path in map(Path, hashes) if path.parent == folder]
+    names = _names_by_number(run_folder, target) if files else {}
+    saved = {}
+    for path in files:
+        name = names.get(path.stem)
+        if name is None:
+            model, _, predictors = path.stem.rpartition("-")
+            name = model_name_of(model, predictors)
+        saved[name] = path
+    return saved
+
+
+def _names_by_number(run_folder: Path, target: str) -> dict[str, str]:
+    """The Leaderboard name of each numbered fit of `target` that has a Model card, by the name
+    of its files."""
+    return {numbered_name_of(card["number"]): model_name_of(card["model"],
+                                                           card["predictor_set"])
+            for card in _cards_in(run_folder)
+            if card["target"] == target and card.get("number") is not None}
+
+
+def _cards_in(run_folder: Path) -> Iterator[dict[str, object]]:
+    """Each Model card in the run's Data packet."""
+    for path in sorted((run_folder / PACKET_FOLDER / "model-card").glob("*.json")):
+        yield json.loads(path.read_text(encoding="utf-8"))
 
 
 def _saved_target_names(run_folder: Path, folders: set[Path]) -> set[str]:
     """The names on Model cards for Targets in the current model index."""
     names = set()
-    files = (run_folder / PACKET_FOLDER / "model-card").glob("*.json")
-    for path in files:
-        card = json.loads(path.read_text(encoding="utf-8"))
+    for card in _cards_in(run_folder):
         name = card["target"]
         if model_target_folder_of(name) in folders:
             names.add(name)
@@ -535,15 +570,17 @@ def paired_targets_of(run_folder: Path, earlier_folder: Path,
 def _paired_cards_of(run_folder: Path, target: str) -> dict[str, dict[str, object]]:
     """The Model card of each model the run saved for `target` that a paired difference can
     predict with, by its Leaderboard name, such as "ols (full)"."""
-    folder = model_target_folder_of(target)
+    left_out = (BAYESIAN_NETWORK_ROW, *NOT_COMPARED_ROWS)
     cards = {}
-    for path in map(Path, read_model_hashes(run_folder)):
-        model, _, predictors = path.stem.rpartition("-")
-        if path.parent != folder or model in (BAYESIAN_NETWORK_ROW, *NOT_COMPARED_ROWS):
-            continue
-        name = model_name_of(model, predictors)
-        cards[name] = _read_packet_json(run_folder, card_id_of(target, name))
+    for name in _saved_files_of(run_folder, read_model_hashes(run_folder), target):
+        if name.partition(" (")[0] not in left_out:
+            cards[name] = _read_packet_json(run_folder, card_id_of(target, name))
     return cards
+
+
+def saved_fit_names(run_folder: Path, target: str) -> list[str]:
+    """The Leaderboard name of each fit the run saved for `target`, opening no fit."""
+    return sorted(_saved_files_of(run_folder, read_model_hashes(run_folder), target))
 
 
 def _earlier_run_of(earlier_folder: Path, earlier_cards: dict[str, dict[str, object]],

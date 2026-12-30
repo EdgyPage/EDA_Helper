@@ -23,6 +23,9 @@ one, a single leaderboard; for a Target of several classes, one for each class a
 The Report shows the top 10 slots, or as many as the Run file's `suite.leaderboard` names (from
 5 to 50 with no warning; outside that, the Run file warns); the Data packet table holds every
 model. A model a Decision adds joins the ranking if it scores when the models step runs again.
+Each row gives the model's number in the run beside its full name. The number is only the order the
+fits began in, so a higher one isn't better. The Data packet's
+`model-register.csv` lists every model the run tried by its number, those with no rank among them.
 
 With the Run file's `suite.search` at "default", the board ranks two kinds of model together.
 Each model's **plain fit** is that model fitted on the Run file's choices and the Proposals you

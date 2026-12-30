@@ -24,6 +24,25 @@ comes first. The version is the one `eda_helper/version.txt` names.
 - **Describe says how many rows it read,** what it left out, and that capability wasn't measured
   where you gave no specification limits.
 
+### Every model explore tries has a number
+
+- **Each fit takes a number as it begins,** from 1 across the run's Targets: the models of the
+  leaderboard, each fit the search compares, and those that only help, such as a learning curve's.
+  One that fails has a number too, with its reason. A run that stops and goes on gives the numbers
+  one sitting would have.
+- **The Data packet's new `model-register.csv` lists them all by number:** each one's full name in
+  plain words, its Target, model, settings, Predictors and rows, its scores, whether the run kept
+  it, which gives it a Model card, and what decided that. Its `hash` is the same in two
+  runs that made the same fit with the same version. The file is made from the run log, which has a
+  new kind of row, `model_tried`, for each.
+- **Files are named by the number.** A model's saved file, weights and scripts were named
+  `ols-full.pkl` and `order_value-ols-full.py`, and are now `model-7.pkl` and `model-7.py`. The
+  Model card, the leaderboard and the page "How this run decided" show the number beside the full
+  name.
+- **The older names still work.** `run.model()` takes the model and its Predictors as before,
+  not the number, and `run.build_scripts()` takes a number or the identifier. A run from
+  before 0.7 keeps its names, and its models and scripts still open.
+
 ### Explore's pages say only what is so
 
 No model's fit, score, rank or pick changes: what the pages say of them does.

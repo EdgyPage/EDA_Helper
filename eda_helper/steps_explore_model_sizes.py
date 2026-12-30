@@ -17,6 +17,7 @@ import pandas as pd
 
 from . import intervals, search
 from .artifacts import artifact_id_of
+from .fit_numbers import reuse_number
 from .missing_data import Fill
 from .records import ArtifactData, SearchStageResult
 from .run_plan import BASELINE_ROW
@@ -238,10 +239,12 @@ def _loss_draws_of(found: _SearchRows, model: str, scored: _ScoredList) -> np.nd
         training = search.stage_rows_of(found.training, SEED)
         key = _fit_key(found, model, scored.choices, _stand_in_settings(model), training,
                        found.validation)
-        if key in found.loss_draws:
+        if found.loss_draws.get(key) is not None:
             return found.loss_draws[key]
-        fit = _held_stage_fit(found, model, scored.choices, _stand_in_settings(model),
-                              training, found.validation)
+        # A search never stopped would hold them, so the fit isn't a new one.
+        with reuse_number(found.numbers.get(key) if key in found.loss_draws else None):
+            fit = _held_stage_fit(found, model, scored.choices, _stand_in_settings(model),
+                                  training, found.validation)
         if fit is None:
             return None
     draws = []

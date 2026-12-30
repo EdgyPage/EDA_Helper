@@ -441,7 +441,7 @@ def test_a_saved_space_reads_back_exactly(width: int, tmp_path: Path) -> None:
     run.mkdir()
     (run / "run.json").write_text("{}", encoding="utf-8")
     path = (run / predictions.MODELS_FOLDER
-            / predictions.model_path_of("target", "space", "full"))
+            / predictions.model_path_of("target", "space", "full", 1))
     sha256 = predictions.write_model_file(path, space)
     read_back = predictions.load_model_file(tmp_path, path, sha256)
     assert _description_of(read_back) == _description_of(space)

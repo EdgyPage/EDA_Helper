@@ -221,7 +221,7 @@ def predict_recipe_of(saved: SavedModel, training: TrainingRows, run_folder: Pat
             steps[-1]["reads"] = "predictions, rows, {}, unusual"
     elif saved.why_no_interval() is not None:
         steps.append(_step("tell_no_interval", why=saved.why_no_interval()))
-    return {"version": RECIPE_VERSION, "model": model.name, "steps": steps,
+    return {"version": RECIPE_VERSION, **model.recipe_head(), "steps": steps,
             "versions": model.versions}
 
 

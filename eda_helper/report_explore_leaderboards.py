@@ -29,6 +29,7 @@ from .report_decided import life_link
 from .report_explore_settings import _with_model_links, identifiers_of
 from .report_explore_shared import (CLASS_TYPES, YES_NO_TYPES, _View, _escaped_with_code,
                                     _measure_words)
+from .run_log.log import number_and_name_of
 from .run_summary import SEARCH_PROFILE
 from .segments import (leaderboard_slots_of, ranked_rows_of, ranking_rule_of,
                        shown_rows_of)
@@ -672,7 +673,8 @@ def family_lists_sentence(board: pd.DataFrame, searched: bool) -> str:
 
 
 def _board_as_shown(rows: pd.DataFrame, measure: str, searched: bool) -> pd.DataFrame:
-    """Rows of a leaderboard as the page shows them: each slot, model and family, its leading
+    """Rows of a leaderboard as the page shows them: each slot, model and family, with the
+    model's number in the run and its full name (none before EDA Helper 0.7), its leading
     `measure` with its interval, how many Predictors it reads, its size group and the best model
     that reads fewer with its score, and its marks; where the board holds a search's candidates
     (`searched`), whether each is the plain fit or the search's, and its choice at each
@@ -702,6 +704,9 @@ def _board_as_shown(rows: pd.DataFrame, measure: str, searched: bool) -> pd.Data
                 shown[header] = rows[stage].astype(str).to_numpy()
         if "family_list" in rows:
             shown["family's list"] = rows["family_list"].to_numpy()
+    if "number" in rows:
+        shown["number and full name"] = list(
+            map(number_and_name_of, rows["number"], rows["full_name"]))
     return shown
 
 

@@ -65,8 +65,9 @@ from test_predict_script import (OUTSIDE, UNUSUAL, assert_it_predicts, predicted
                                  published_predictions_of, raw_rows_of, says,
                                  top_level_texts_of, with_joined_columns)
 from test_predict_script import finished as finished_predicting
-from test_replay_models import (SCORE_TABLES, Explored, model_of, ran_without_the_toolbox,
-                                predicting_scripts_of, report_text_of, table_at)
+from test_replay_models import (SCORE_TABLES, Explored, model_of, model_of_script,
+                                predicting_scripts_of, ran_without_the_toolbox,
+                                report_text_of, table_at)
 from test_replay_script import Replayed, assert_every_score_is_made_again, finished
 from test_run_log import files_not_made_again
 
@@ -319,7 +320,7 @@ def assert_scores_match(explored: Explored, script: Path, result: dict[str, obje
     """The script made each score again, in each part whose table of the packet has its model:
     the run scores only some on Confirmation."""
     parts = {part for part, name in SCORE_TABLES.items()
-             if script.stem in {model_of(TARGET, model)
+             if model_of_script(script) in {model_of(TARGET, model)
                                 for model in explored.table(name, TARGET)["model"]}}
     assert "validation" in parts
     assert_every_score_is_made_again(result, parts)
@@ -374,7 +375,7 @@ def test_each_joined_column_is_made_by_a_step_that_names_its_dataset(walk: Explo
     """Before the fit, whether it is a last value or a summary."""
     script = model_that_reads_all(walk)
     names = joined_names_of(walk)
-    read = names_read_by(walk, script.stem) & set(names)
+    read = names_read_by(walk, model_of_script(script)) & set(names)
     steps = [json.dumps(step["parameters"], ensure_ascii=False)
              for step in recipe_steps_of(script)]
     fit = [place for place, step in enumerate(recipe_steps_of(script))
@@ -417,7 +418,7 @@ def test_a_script_says_what_the_run_read_of_each_dataset(walk: Explored,
     """Each line names its dataset. Rows of the cutoff's own day are spoken of only where the
     run read some."""
     script = model_that_reads_all(walk)
-    said = replays[script.stem].printed
+    said = replays[model_of_script(script)].printed
     text = " ".join(line.removeprefix("    # ") for line in
                     script.read_text(encoding="utf-8").splitlines())
     rows = {row.dataset: row.parameters for row in run_log.read_log(walk.packet)
@@ -569,7 +570,7 @@ def predicts_all(explored: Explored) -> Path:
 
 
 def model_predicted_by(script: Path) -> str:
-    return script.stem.removesuffix("-predict")
+    return model_of_script(script)
 
 
 def assert_as_published(explored: Explored, model: str, table: pd.DataFrame) -> None:

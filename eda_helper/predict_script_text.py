@@ -352,7 +352,7 @@ def _opening_of(recipe: dict[str, object], name: str, module: str, packages: lis
                            if step["function"] == "add_linked_rows"
                            and step["parameters"].get("are_new", True)])]
     return _docstring_of(
-        "Predict new rows with one saved model:\n" + recipe["model"],
+        "Predict new rows with one saved model:\n" + recipe.get("full_name", recipe["model"]),
         f"It needs {joined_as_list(['Python', *packages])}, and no EDA Helper. Keep it beside "
         f"{module}.py, which holds the functions it calls. {_needed_text_of(recipe['steps'])}",
         "Give the new rows as a CSV file with the Raw data's column names. Open a terminal in "

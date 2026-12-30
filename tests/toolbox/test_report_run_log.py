@@ -104,10 +104,12 @@ def numbers_of(elements: list[Element]) -> list[int]:
 def how_this_run_decided_problems(run_folder: Path, workflow: str) -> list[str]:
     """What keeps the published Report of the finished run at `run_folder`, a run of the
     Workflow named `workflow`, from showing its run log: a table row for each of the log's
-    rows, a life for each model it names, and what its log leaves out."""
+    rows but those of the fits it tried, which the register lists, a life for each model it
+    names, and what its log leaves out."""
     rows = run_log.read_log(run_folder / "packet")
     if rows is None:
         return ["The run has no log."]
+    rows = [row for row in rows if row.action != "model_tried"]
     roots = pages_of(run_folder)
     problems = []
     shown = numbers_of(table_rows(roots))
@@ -576,6 +578,19 @@ def test_a_pick_for_a_class_names_the_class(tmp_path: Path) -> None:
     opening = _opening_of(_published(tmp_path / "run", "explore", rows))
     for label in ("Low", "High"):
         assert f"Target cost, class {label}, model picked" in opening
+
+
+def test_a_picked_model_and_its_life_have_its_number_and_full_name(tmp_path: Path) -> None:
+    rows = explore_rows()
+    named = next(row for row in standing_rows(rows)
+                 if row.action == "model_fitted" and row.model == "cost-ols-full")
+    named.parameters.update(fit=12, full_name="Least squares for cost on every Predictor")
+    run_folder = _published(tmp_path / "run", "explore", rows)
+    name = "Model 12: Least squares for cost on every Predictor"
+    assert f"cost-ols-full ({name}), Target cost" in _opening_of(run_folder)
+    (life,) = [each for each in having(pages_of(run_folder), "data-life")
+               if each.attributes["data-life"] == "cost-ols-full"]
+    assert plain(text_of(life)).startswith(name)
 
 
 def test_a_life_opens_on_its_settings_those_changed_first_and_the_score_that_ranks_it(

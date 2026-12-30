@@ -285,14 +285,17 @@ def read_log(packet: Path) -> list[LogRow] | None:
 
 
 def follow_model(rows: list[LogRow], model: str) -> list[LogRow]:
-    """The `rows` that made the model `model`, by its identifier, in order: its own, those about
+    """The `rows` that made the model `model`, by its number or its identifier, in order: its
+    own, that of its fit, those about
     a column it reads or one that column was made from, and those about its whole Target or the
     whole run. A row a later one replaced is left out."""
     standing = standing_rows(rows)
-    fitted = [row for row in standing if row.action == "model_fitted" and row.model == model]
+    fitted = [row for row in standing if row.action == "model_fitted"
+              and model in (row.model, *_numbered_names_in(row))]
     if not fitted:
-        refuse(f'The run log holds no fit of a model "{model}". A model\'s identifier is its '
-               'Model card\'s "model_id".')
+        refuse(f'The run log holds no fit of a model "{model}". Give the number its Model card '
+               'has, or the card\'s "model_id".')
+    names = (fitted[0].model, *_numbered_names_in(fitted[0]), "")
     target = fitted[0].target
     about = [row for row in standing if row.target in (target, "")]
     columns = _columns_behind(about, fitted[0].parameters["predictors"])
@@ -302,8 +305,36 @@ def follow_model(rows: list[LogRow], model: str) -> list[LogRow]:
             columns.update([target, row.parameters["unit_key"]])
             if row.parameters["time_to_event"] is not None:
                 columns.update(row.parameters["time_to_event"].values())
-    return [row for row in about if row.model in (model, "")
+    return [row for row in about if row.model in names
             and (not row.column or row.column in columns)]
+
+
+# How the name of a numbered fit's files starts.
+_NUMBERED = "model-"
+
+
+def numbered_name_of(number: int) -> str:
+    """The name of the files of the fit `number`: its saved model's, its weights' and its
+    scripts'."""
+    return f"{_NUMBERED}{number}"
+
+
+def number_in_name(name: str) -> str:
+    """The number in a `name` that `numbered_name_of` made."""
+    return name.removeprefix(_NUMBERED)
+
+
+def number_and_name_of(number: int, full_name: str) -> str:
+    """A fit's `number` with its `full_name` beside it, as a page names it."""
+    return f"Model {number}: {full_name}"
+
+
+def _numbered_names_in(row: LogRow) -> list[str]:
+    """What the model of a `model_fitted` row can be called by its number; nothing in the log of
+    a run from before fits had them."""
+    if "fit" not in row.parameters:
+        return []
+    return [str(row.parameters["fit"]), numbered_name_of(row.parameters["fit"])]
 
 
 def follow_column(rows: list[LogRow], column: str) -> list[LogRow]:

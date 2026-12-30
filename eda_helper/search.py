@@ -20,11 +20,14 @@ import numpy as np
 from . import checkpoints, paths
 from .cache import stated_sample
 from .checkpoints import ModelsCheckpoints
+from .fit_numbers import count_begun, fits_asked_for
 from .moves import (
     CHOICE, FIT, OFFER, PINNED_STEP, PREDICTORS_STAGE, READ, RUNNER_UP_STEP, OfferedMove,
     Record,
 )
-from .records import SearchCandidate, SearchStageResult, StageComparison, StageTrial
+from .records import (
+    SearchCandidate, SearchStageResult, StageComparison, StageTrial, UnscoredTrial,
+)
 from .search_comparisons import (
     EVERY_PREDICTOR, NEIGHBOUR_MODEL, REDUCED_LIST, PairedGain, kept_full_reason,
     list_comparison_of,
@@ -177,14 +180,24 @@ class _FitSeconds:
 
 
 def _saved_fit(sitting: _Sitting, name: tuple[str, ...], fingerprint: str,
-               fit_fields: Callable[[], dict[str, object]]) -> dict[str, object]:
-    """Recover a completed fit or save the next fit's fields and elapsed seconds, counting
-    its seconds as spent either way."""
+               fit_fields: Callable[[], dict[str, object]],
+               recall: Callable[[dict[str, object]], None] | None = None) -> dict[str, object]:
+    """Recover a completed fit or save the next fit's fields, elapsed seconds and "number", with
+    the fits "begun" for it, counting its seconds as spent either way. `recall` is told of the
+    fields recovered."""
     result = sitting.checkpoints.read(name, fingerprint)
     if result is None:
         started = perf_counter()
-        result = {**fit_fields(), "seconds": perf_counter() - started}
+        with fits_asked_for() as asked:
+            fields = fit_fields()
+        # The fit it is about comes last, after any it is compared with.
+        result = {**fields, "seconds": perf_counter() - started,
+                  "number": asked.last, "begun": asked.begun}
         sitting.checkpoints.write(name, fingerprint, result)
+    else:
+        count_begun(result.get("begun", []))
+        if recall is not None:
+            recall(result)
     sitting.spent.seconds += result["seconds"]
     return result
 
@@ -209,11 +222,14 @@ class OwnSteps:
 
     `halve` tries settings of each model at its frozen choices. `check_runner_up` fits a
     candidate with a move's second-best option, giving the new candidate and the paired interval
-    of the loss reduction. `fit_pinned` fits a pinned model. `neighbour_lists` gives the lists
-    kNN compares at its choices, "full" first. `family_fits` gives the scored fits already made
-    of a Family's models, given each one's choices so far, with the model as each trial's
-    `stand_in`, and `compare_family` the loss of the Family's best fit on every Predictor less
-    that of its best on another list, as `OfferedMove.compare` does."""
+    of the loss reduction, and `recall_runner_up` is told of a candidate it was given in an
+    earlier sitting, with the numbers of the fits it began. `fit_pinned` fits a pinned model,
+    and `recall_pinned` is told of one it fitted in an earlier sitting, with its fit's number.
+    `neighbour_lists` gives the lists kNN compares at its choices, "full" first. `family_fits`
+    gives the scored fits already made of a Family's models, given each one's choices so far,
+    with the model as each trial's `stand_in`, and `compare_family` the loss of the Family's
+    best fit on every Predictor less that of its best on another list, as `OfferedMove.compare`
+    does."""
 
     halve: Callable[[dict[str, dict[str, str]]], list[SearchCandidate]]
     check_runner_up: Callable[
@@ -221,6 +237,8 @@ class OwnSteps:
         tuple[SearchCandidate, tuple[float, float]] | ScoreRefusal | None] | None = None
     fit_pinned: Callable[[str, str, dict[str, str]],
                          SearchCandidate | ScoreRefusal | None] | None = None
+    recall_runner_up: Callable[[SearchCandidate, list[int]], None] | None = None
+    recall_pinned: Callable[[SearchCandidate, int | None], None] | None = None
     neighbour_lists: Callable[[dict[str, str]], list[str]] | None = None
     family_fits: Callable[[str, dict[str, dict[str, str]]], list[StageTrial]] | None = None
     compare_family: Callable[[str, StageTrial, StageTrial], PairedGain] | None = None
@@ -273,6 +291,20 @@ class _Stage:
         if isinstance(score, ScoreRefusal):
             return {"trial": None, "refusal": score.reason}
         return {"trial": _trial_fields(option, stand_in, score)}
+
+    def recall(self, stand_in: str, option: str, choices: dict[str, str],
+               settings: dict[str, int], fields: dict[str, object]) -> None:
+        """Say that `trial_fields` gave `fields` in an earlier sitting."""
+        if self.of.recall is None:
+            return
+        trial, score = fields["trial"], None
+        if trial is not None:
+            score = trial["validation_score"], tuple(trial["validation_interval"])
+        elif fields.get("refusal"):
+            score = ScoreRefusal(reason=fields["refusal"])
+        self.of.recall(self.name, stand_in, {**choices, self.of.move.name: option},
+                       settings.copy(), self.training, self.validation, score,
+                       fields.get("number"))
 
     @property
     def is_paired(self) -> bool:
@@ -381,7 +413,7 @@ def run_search(branch: SearchRows, moves: Sequence[OfferedMove], record: Record,
         sitting.spent.seconds += perf_counter() - started
         if steps.check_runner_up is not None:
             candidates = _with_runner_up_checks(
-                candidates, moves, stand_ins, steps.check_runner_up, sitting,
+                candidates, moves, stand_ins, steps, sitting,
                 _fingerprint_after(earlier, "models", inputs=saved.stage_inputs.get("models")),
                 saved.model_inputs)
 
@@ -523,10 +555,12 @@ def _choose_family_lists(frozen: dict[str, dict[str, str]], families: dict[str, 
     result = _finished_stage(sitting, name, fingerprint)
     if result is None:
         started = perf_counter()
-        result, skipped = _family_stage_result(options, trials, steps.compare_family, measure)
+        with fits_asked_for() as asked:
+            result, skipped = _family_stage_result(options, trials, steps.compare_family,
+                                                   measure)
         seconds = perf_counter() - started
         sitting.spent.seconds += seconds
-        _save_stage(sitting, name, fingerprint, result, seconds, skipped)
+        _save_stage(sitting, name, fingerprint, result, seconds, skipped, begun=asked.begun)
     _record_family_lists(sitting.record, result, trials)
     for model, family in families.items():
         frozen[model][PREDICTORS_STAGE] = result.choices[family]
@@ -541,7 +575,8 @@ def _record_family_lists(record: Record, result: SearchStageResult,
                    reason="the models of a Family share one list, by their own fits")
     for trial in result.trials:
         record.add(READ, FAMILY_STAGE, trial.stand_in, trial.option,
-                   score=trial.validation_score, interval=trial.validation_interval)
+                   score=trial.validation_score, interval=trial.validation_interval,
+                   number=trial.number)
     comparisons = {comparison.stand_in: comparison for comparison in result.comparisons}
     for family, option in result.choices.items():
         comparison = comparisons.get(family)
@@ -606,12 +641,33 @@ def _stage_choices(
     result = _finished_stage(sitting, name, fingerprint)
     if result is None:
         within = replace(sitting, spent=_FitSeconds())
-        result, skipped = _stage_result(stage, stand_ins, choices, within, fingerprint,
-                                        own_options)
-        _save_stage(sitting, name, fingerprint, result, within.spent.seconds, skipped)
+        with fits_asked_for() as asked:
+            result, skipped = _stage_result(stage, stand_ins, choices, within, fingerprint,
+                                            own_options)
+        _save_stage(sitting, name, fingerprint, result, within.spent.seconds, skipped,
+                    begun=asked.begun)
         sitting.spent.seconds += within.spent.seconds
+    else:
+        _recall_stage(stage, stand_ins, choices, result, own_options)
     _record_stage(sitting.record, stage, result, own_options)
     return result.choices
+
+
+def _recall_stage(stage: _Stage, stand_ins: dict[str, dict[str, int]],
+                  choices: dict[str, dict[str, str]], result: SearchStageResult,
+                  own_options: dict[str, list[str]]) -> None:
+    """Say what each fit of `stage` gave, in the order they were made, once its whole `result`
+    is read back."""
+    fields = {(trial.stand_in, trial.option): {"trial": asdict(trial), "number": trial.number}
+              for trial in result.trials}
+    fields |= {(tried.stand_in, tried.option): {
+                   "trial": None, "refusal": tried.refusal, "number": tried.number}
+               for tried in result.unscored}
+    for stand_in, settings in stand_ins.items():
+        for option in own_options[stand_in]:
+            if (stand_in, option) in fields:
+                stage.recall(stand_in, option, choices[stand_in], settings,
+                             fields[stand_in, option])
 
 
 def _stage_result(
@@ -620,8 +676,8 @@ def _stage_result(
 ) -> tuple[SearchStageResult, list[str]]:
     """The result of `stage`, made fit by fit, and a message, warned too, for each fit or
     comparison it skipped."""
-    trials, skipped = _stage_trials(stage, own_options, stand_ins, choices, sitting,
-                                    fingerprint)
+    trials, unscored, skipped = _stage_trials(stage, own_options, stand_ins, choices, sitting,
+                                              fingerprint)
     chosen = _best_options(trials, stand_ins)
     comparisons = []
     if stage.is_paired:
@@ -641,7 +697,8 @@ def _stage_result(
         chosen = {model: shown_better.get(model, stage.of.move.kept_option)
                   for model in stand_ins}
     return SearchStageResult(stage=stage.name, options=stage.options, trials=trials,
-                             choices=chosen, comparisons=comparisons), skipped
+                             choices=chosen, comparisons=comparisons,
+                             unscored=unscored), skipped
 
 
 def _record_stage(record: Record, stage: _Stage, result: SearchStageResult,
@@ -651,14 +708,16 @@ def _record_stage(record: Record, stage: _Stage, result: SearchStageResult,
         record.add(OFFER, stage.name, "", option, score=stage.of.scores.get(option),
                    reason=stage.of.reason)
     trials = {(trial.stand_in, trial.option): trial for trial in result.trials}
+    unscored = {(tried.stand_in, tried.option): tried.number for tried in result.unscored}
     for model, asked in own_options.items():
         for option in asked:
             trial = trials.get((model, option))
             if trial is None:
-                record.add(FIT, stage.name, model, option)
+                record.add(FIT, stage.name, model, option,
+                           number=unscored.get((model, option)))
             else:
                 record.add(FIT, stage.name, model, option, score=trial.validation_score,
-                           interval=trial.validation_interval)
+                           interval=trial.validation_interval, number=trial.number)
     comparisons = {comparison.stand_in: comparison for comparison in result.comparisons}
     for model, option in result.choices.items():
         comparison = comparisons.get(model)
@@ -671,7 +730,8 @@ def _record_stage(record: Record, stage: _Stage, result: SearchStageResult,
         chosen = trials.get((model, option))
         record.add(CHOICE, stage.name, model, option, reason=reason, comparison=comparison,
                    score=None if chosen is None else chosen.validation_score,
-                   interval=None if chosen is None else chosen.validation_interval)
+                   interval=None if chosen is None else chosen.validation_interval,
+                   number=None if chosen is None else chosen.number)
 
 
 def _finished_stage(sitting: _Sitting, name: tuple[str, ...], fingerprint: str
@@ -682,17 +742,20 @@ def _finished_stage(sitting: _Sitting, name: tuple[str, ...], fingerprint: str
     if finished is None:
         return None
     sitting.spent.seconds += finished["seconds"]
+    count_begun(finished.get("begun", []))
     for message in finished.get("skipped", []):
         warn(message, SkippedFitWarning, stacklevel=2)
     return _stage_from(finished["stage_result"])
 
 
 def _save_stage(sitting: _Sitting, name: tuple[str, ...], fingerprint: str,
-                result: SearchStageResult, seconds: float, skipped: list[str]) -> None:
-    """Save a stage's `result` for `_finished_stage`, with the messages it `skipped` fits by."""
+                result: SearchStageResult, seconds: float, skipped: list[str], *,
+                begun: list[int]) -> None:
+    """Save a stage's `result` for `_finished_stage`, with the messages it `skipped` fits by and
+    the numbers of the fits `begun` for it."""
     if sitting.checkpoints.run_folder is None:
         return
-    payload = {"stage_result": asdict(result), "seconds": seconds}
+    payload = {"stage_result": asdict(result), "seconds": seconds, "begun": begun}
     if skipped:
         payload["skipped"] = skipped
     sitting.checkpoints.write(name, fingerprint, payload)
@@ -701,20 +764,24 @@ def _save_stage(sitting: _Sitting, name: tuple[str, ...], fingerprint: str,
 def _stage_trials(
     stage: _Stage, own_options: dict[str, list[str]], stand_ins: dict[str, dict[str, int]],
     choices: dict[str, dict[str, str]], sitting: _Sitting, fingerprint: str,
-) -> tuple[list[StageTrial], list[str]]:
-    """The trial of each stand-in with each of its `own_options`, and a message, warned
-    too, for each without a score."""
+) -> tuple[list[StageTrial], list[UnscoredTrial], list[str]]:
+    """The trial of each stand-in with each of its `own_options`, or the option without a score,
+    and a message, warned too, for each of those."""
     trials = []
+    unscored = []
     skipped = []
     for stand_in, settings in stand_ins.items():
         for option in own_options[stand_in]:
             fields = partial(stage.trial_fields, stand_in, option, choices[stand_in], settings)
             fit = _saved_fit(sitting, ("stage", stage.name, stand_in, option), fingerprint,
-                             fields)
+                             fields, partial(stage.recall, stand_in, option,
+                                             choices[stand_in], settings))
             if fit["trial"] is not None:
-                trials.append(_trial_from(fit["trial"]))
+                trials.append(_trial_from({**fit["trial"], "number": fit.get("number")}))
             else:
                 refusal = fit.get("refusal", "")
+                unscored.append(UnscoredTrial(option=option, stand_in=stand_in,
+                                              number=fit.get("number"), refusal=refusal))
                 place = f"at the {stage.name.replace('_', ' ')} stage"
                 scope = " only for this stand-in" if refusal else ""
                 if stage.name == NEIGHBOUR_STAGE:
@@ -726,7 +793,7 @@ def _stage_trials(
                            f"skips this option{scope}.{scoring_note(refusal)}")
                 skipped.append(message)
                 warn(message, SkippedFitWarning, stacklevel=2)
-    return trials, skipped
+    return trials, unscored, skipped
 
 
 def _paired_comparisons(
@@ -767,7 +834,9 @@ def _stage_from(fields: dict[str, object]) -> SearchStageResult:
                              choices=fields["choices"],
                              # A stage saved before comparisons were kept has none.
                              comparisons=[_comparison_from(comparison) for comparison
-                                          in fields.get("comparisons", [])])
+                                          in fields.get("comparisons", [])],
+                             unscored=[UnscoredTrial(**tried) for tried
+                                       in fields.get("unscored", [])])
 
 
 def _comparison_from(fields: dict[str, object]) -> StageComparison:
@@ -813,10 +882,7 @@ def _best_model_positions(candidates: list[SearchCandidate]) -> list[int]:
 
 def _with_runner_up_checks(
     candidates: list[SearchCandidate], moves: Sequence[OfferedMove],
-    model_stand_ins: dict[str, str],
-    fit: Callable[[SearchCandidate, dict[str, str]],
-                  tuple[SearchCandidate, tuple[float, float]] | ScoreRefusal | None],
-    sitting: _Sitting, fingerprint: str,
+    model_stand_ins: dict[str, str], steps: OwnSteps, sitting: _Sitting, fingerprint: str,
     model_inputs: Callable[[str, dict[str, str]], object] | None,
 ) -> list[SearchCandidate]:
     """`candidates` with the runner-up of each move that `checks_runner_up` checked for each of
@@ -836,15 +902,13 @@ def _with_runner_up_checks(
             current = _model_fingerprint(fingerprint, candidate.model, candidate.stage_choices,
                                          model_inputs)
             results[position] = _runner_up_result(candidate, stage.stage, runner_up.option,
-                                                  fit, sitting, current)
+                                                  steps, sitting, current)
     return results
 
 
 def _runner_up_result(
-    baseline: SearchCandidate, stage: str, option: str,
-    fit: Callable[[SearchCandidate, dict[str, str]],
-                  tuple[SearchCandidate, tuple[float, float]] | ScoreRefusal | None],
-    sitting: _Sitting, fingerprint: str,
+    baseline: SearchCandidate, stage: str, option: str, steps: OwnSteps, sitting: _Sitting,
+    fingerprint: str,
 ) -> SearchCandidate:
     """`baseline`, or the same candidate with the runner-up `option` of `stage` where a paired
     interval shows it better."""
@@ -855,7 +919,7 @@ def _runner_up_result(
     def comparison_fields() -> dict[str, object]:
         fit_baseline = replace(baseline, stage_choices=baseline.stage_choices.copy(),
                                settings=baseline.settings.copy())
-        comparison = fit(fit_baseline, alternative.copy())
+        comparison = steps.check_runner_up(fit_baseline, alternative.copy())
         if isinstance(comparison, ScoreRefusal):
             return {"candidate": None, "interval": None, "refusal": comparison.reason}
         if comparison is None:
@@ -863,8 +927,12 @@ def _runner_up_result(
         trial, improvement = comparison
         return {"candidate": asdict(trial), "interval": improvement}
 
+    def recall(fields: dict[str, object]) -> None:
+        if steps.recall_runner_up is not None:
+            steps.recall_runner_up(baseline, fields.get("begun", []))
+
     result = _saved_fit(sitting, ("runner-up", baseline.model, stage), current,
-                        comparison_fields)
+                        comparison_fields, recall)
     interval = result["interval"]
     words = stage.replace("_", " ")
     taken, reason = baseline, f"The runner-up for {words} wasn't shown better."
@@ -878,7 +946,8 @@ def _runner_up_result(
         reason = f"The runner-up for {words} was shown better by a paired Validation interval."
     tried = result["candidate"]
     sitting.record.add(FIT, RUNNER_UP_STEP, baseline.model, option,
-                       score=None if tried is None else tried["validation_score"])
+                       score=None if tried is None else tried["validation_score"],
+                       number=result.get("number"))
     sitting.record.add(CHOICE, RUNNER_UP_STEP, baseline.model,
                        taken.stage_choices.get(stage, ""), score=taken.validation_score,
                        reason=reason)
@@ -910,28 +979,34 @@ def _pinned_candidates(branch: SearchRows, steps: OwnSteps, sitting: _Sitting,
         current = _fingerprint_after(
             _model_fingerprint(fingerprint, model, choices, saved.model_inputs), "pinned",
             family=family, choices=choices, inputs=dict(saved.stage_inputs))
-        candidate = _pinned_result(model, family, choices, steps.fit_pinned, sitting, current)
+        candidate, number = _pinned_result(model, family, choices, steps, sitting, current)
         sitting.record.add(FIT, PINNED_STEP, model, "", reason="The Run file pins its choices.",
-                           score=None if candidate is None else candidate.validation_score)
+                           score=None if candidate is None else candidate.validation_score,
+                           number=number)
         if candidate is not None:
             candidates.append(candidate)
     return candidates
 
 
 def _pinned_result(
-    model: str, family: str, choices: dict[str, str],
-    fit: Callable[[str, str, dict[str, str]], SearchCandidate | ScoreRefusal | None],
-    sitting: _Sitting, fingerprint: str,
-) -> SearchCandidate | None:
+    model: str, family: str, choices: dict[str, str], steps: OwnSteps, sitting: _Sitting,
+    fingerprint: str,
+) -> tuple[SearchCandidate | None, int | None]:
+    """A pinned model's candidate, None without a score, and its fit's number."""
     def candidate_fields() -> dict[str, object]:
-        candidate = fit(model, family, choices.copy())
+        candidate = steps.fit_pinned(model, family, choices.copy())
         if isinstance(candidate, ScoreRefusal):
             return {"candidate": None, "refusal": candidate.reason}
         return {"candidate": asdict(candidate) if candidate is not None else None}
 
-    result = _saved_fit(sitting, ("pinned", model), fingerprint, candidate_fields)
+    def recall(fields: dict[str, object]) -> None:
+        if steps.recall_pinned is not None and fields["candidate"] is not None:
+            steps.recall_pinned(_candidate_from_checkpoint(fields["candidate"]),
+                                fields.get("number"))
+
+    result = _saved_fit(sitting, ("pinned", model), fingerprint, candidate_fields, recall)
     if result["candidate"] is None:
         warn(f"Pinned model {model} has no Validation score. The search continues."
              f"{scoring_note(result.get('refusal', ''))}", SkippedFitWarning, stacklevel=2)
-        return None
-    return _candidate_from_checkpoint(result["candidate"])
+        return None, result.get("number")
+    return _candidate_from_checkpoint(result["candidate"]), result.get("number")

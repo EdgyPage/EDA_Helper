@@ -41,7 +41,7 @@ from .replay_recipe import (PREPARED_BEFORE_SCRIPTS, README_FILE, REPLAY_FOLDER,
                             reason_without_script_of)
 from .replay_script import write_script
 from .report import ReportLinks
-from .run_log.log import columns_matched_by
+from .run_log.log import columns_matched_by, number_in_name
 from .run_plan import BASELINE_ROW, LEADERBOARD_PREFIX
 from .segments import BEST_MODELS_PREFIX, ranked_rows_of
 from .steps_explore import MODELS_PROFILE
@@ -133,7 +133,7 @@ def write_predict_scripts(packet: Path, run_folder: Path, rows: list[LogRow],
             reasons[name] = ("what it learned couldn't be read again from its Clean dataset or "
                              f"weights: {str(error).removesuffix('.')}")
             continue
-        written = made_or_reason(_write_recipe, packet, name, recipe)
+        written = made_or_reason(_write_recipe, packet, recipe)
         if isinstance(written, str):
             reasons[name] = written
             continue
@@ -148,18 +148,19 @@ def write_predict_scripts(packet: Path, run_folder: Path, rows: list[LogRow],
                       if models[name].links_read()}
             readme.write(_readme_of(list(scripts.values()), examples, reasons,
                                     without_interval, linked))
-    return (_files_of_each(packet, names, scripts),
+    file_names = {name: models[name].file_name if name in models else name for name in names}
+    return (_files_of_each(packet, file_names, scripts),
             _predict_html(examples, len(scripts), reasons, without_interval))
 
 
-def _files_of_each(packet: Path, names: list[str], scripts: dict[str, str]
+def _files_of_each(packet: Path, names: dict[str, str], scripts: dict[str, str]
                    ) -> dict[str, list[str]]:
     """The path in `packet` of the Replay script and of the predicting script (`scripts`) of
-    each model of `names` that has one."""
+    each model of `names` that has one. `names` gives each one's file name."""
     files: dict[str, list[str]] = {name: [] for name in names}
     for name, listed in files.items():
-        if (packet / REPLAY_FOLDER / f"{name}.py").is_file():
-            listed.append(f"{REPLAY_FOLDER}/{name}.py")
+        if (packet / REPLAY_FOLDER / f"{names[name]}.py").is_file():
+            listed.append(f"{REPLAY_FOLDER}/{names[name]}.py")
         if name in scripts:
             listed.append(scripts[name])
     return files
@@ -198,12 +199,12 @@ def _training_rows_of(saved: SavedModel, packet: Path, trainings: dict[str, Trai
     return trainings[key]
 
 
-def _write_recipe(packet: Path, name: str, recipe: dict[str, object]) -> Path:
-    """Write the `recipe` of the model `name` to `packet`, and its two files. Return the path of
-    its script."""
+def _write_recipe(packet: Path, recipe: dict[str, object]) -> Path:
+    """Write the `recipe` of a model to `packet`, and its two files. Return the path of its
+    script."""
     folder = packet / PREDICT_FOLDER
     folder.mkdir(exist_ok=True)
-    path = folder / f"{name}{SCRIPT_ENDING}.json"
+    path = folder / f"{recipe['model']}{SCRIPT_ENDING}.json"
     path.write_text(json.dumps(recipe, ensure_ascii=False, indent=1, allow_nan=False),
                     encoding="utf-8", newline="\n")
     script, _ = write_predict_script(path)
@@ -223,15 +224,18 @@ def build_scripts(run_folder: Path, model: str) -> list[Path]:
             # A Replay script leaves its result beside its recipe.
             if not path.stem.endswith("-result"):
                 recipes.setdefault(path.stem.removesuffix(ending), []).append((folder, path))
-    if model not in recipes:
-        listed = joined_as_list(list(recipes)[:_MOST_LISTED]) or "none"
+    file_of = _recipe_names_of(recipes)
+    if model not in file_of:
+        shown = [f"{file} ({identifier})" if identifier != file else file
+                 for file, identifier in _identifiers_in(recipes).items()]
+        listed = joined_as_list(shown[:_MOST_LISTED]) or "none"
         more = len(recipes) - _MOST_LISTED
         if more > 0:
             listed += f", and {more} more in the packet's {REPLAY_FOLDER} folder"
         refuse(f"The run's Data packet has no recipe of {model!r}. It has these: {listed}. "
-               "Give one of those names, such as a Model card's identifier.")
+               "Give one of those names, or a Model card's number or identifier.")
     built, reasons = [], []
-    for folder, recipe in recipes[model]:
+    for folder, recipe in recipes[file_of[model]]:
         write = write_script if folder == REPLAY_FOLDER else write_predict_script
         written = made_or_reason(write, recipe)
         if isinstance(written, str):
@@ -246,6 +250,28 @@ def build_scripts(run_folder: Path, model: str) -> list[Path]:
                          "make a new run. If the recipe was changed or damaged, restore the "
                          "run's Data packet from a copy first."]))
     return built
+
+
+def _identifiers_in(recipes: dict[str, list[tuple[str, Path]]]) -> dict[str, str]:
+    """The identifier of the model of each of `recipes`, by the name of its files: that name
+    itself in a run from before fits had numbers."""
+    identifiers = {}
+    for file, ((_, recipe), *_) in recipes.items():
+        content = json.loads(recipe.read_text(encoding="utf-8"))
+        identifiers[file] = str(content.get("identifier", file))
+    return identifiers
+
+
+def _recipe_names_of(recipes: dict[str, list[tuple[str, Path]]]) -> dict[str, str]:
+    """The name of the files of each of `recipes`, by each name a person can give its model:
+    that one, its number and its identifier."""
+    names = {}
+    for file, identifier in _identifiers_in(recipes).items():
+        names[file] = file
+        if identifier != file:
+            names[identifier] = file
+            names[number_in_name(file)] = file
+    return names
 
 
 # What each column that a script adds to the new rows says, for the README's table.

@@ -68,15 +68,25 @@ def test_later_steps_read_kept_fits_and_remake_only_unreadable_ones(
     run, folder = four_fit_run(tmp_path, monkeypatch)
     models = folder / "models" / "value"
     names = ["baseline-full", "ols-full", "ols-with interactions", "ols-searched 1"]
-    assert {path.stem for path in models.glob("*.pkl")} == set(names)
+    files = kept_files_in(folder)
+    assert set(files) == set(names)
+    assert set(models.glob("*.pkl")) == set(files.values())
     if missing:
-        (models / f"{missing}.pkl").unlink()
+        files[missing].unlink()
     if changed:
         # The pickle still loads. Only a check of its recorded hash can detect the change.
-        with (models / f"{changed}.pkl").open("ab") as file:
+        with files[changed].open("ab") as file:
             file.write(b"changed")
     expected = [name for name in names if name in (missing, changed)]
     check_later_steps(run, folder, monkeypatch, capsys, expected, len(names) - len(expected))
+
+
+def kept_files_in(folder: Path) -> dict[str, Path]:
+    """The file of each fit of the Target the run in `folder` saved, by its model and list."""
+    cards = [json.loads(path.read_text(encoding="utf-8"))
+             for path in (folder / "packet" / "model-card").glob("*.json")]
+    return {f"{card['model']}-{card['predictor_set']}":
+            folder / "models" / "value" / f"model-{card['number']}.pkl" for card in cards}
 
 
 def four_fit_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Run, Path]:
@@ -122,7 +132,7 @@ def test_later_steps_keep_the_interaction_fit_warning(
     # A direct call with the models step's callbacks must still leave its files alone.
     saved = steps_explore_model_rows.FitCheckpoints(
         run_folder=folder, save=files.save, load=files.load)
-    (folder / "models" / "value" / "baseline-full.pkl").unlink()
+    kept_files_in(folder)["baseline-full"].unlink()
     before = saved_model_files(folder)
     profile = steps_explore._profile_of(earlier, "value")
     _, fits = steps_explore_model_replay._rows_and_fits_again_of(inputs, profile, saved)
@@ -150,7 +160,7 @@ def test_a_repeated_models_step_reads_the_kept_interaction_fit_back(
     # Its warnings come back with it, and its own file is the one kept.
     assert any("with interactions" in text for text in warned["warning"])
     assert list(artifact_of(result, table_id).data["warning"]) == list(warned["warning"])
-    interaction = folder / "models" / "value" / "ols-with interactions.pkl"
+    interaction = kept_files_in(folder)["ols-with interactions"]
     assert saved_model_files(folder)[interaction] == before[interaction]
 
 
@@ -167,7 +177,8 @@ def test_later_steps_quietly_refit_damaged_checkpoints_without_replacing_them(
     assert len(held) == 4
     if null_interaction_hash:
         hashes = run_module.read_model_hashes(folder)
-        interaction = hashes["value/ols-with interactions.pkl"]
+        file = kept_files_in(folder)["ols-with interactions"]
+        interaction = hashes[f"value/{file.name}"]
         path, data = next(item for item in held if item[1]["result"]["sha256"] == interaction)
         data["result"]["sha256"] = None
         damaged = [(path, data)]
@@ -198,7 +209,7 @@ def test_later_steps_reuse_the_graph_target_until_its_parent_changes(
         only=["ols", "bayesian_network"], search="off"))
     with fewer_resamples():
         run.go()
-    assert (folder / "models" / "value" / "bayesian_network-full.pkl").is_file()
+    assert kept_files_in(folder)["bayesian_network-full"].is_file()
     if changed_parent:
         # Only the graph uses this column.
         change_first_value(tmp_path / "clean-orders-1", "amount")

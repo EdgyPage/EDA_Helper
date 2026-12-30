@@ -17,7 +17,7 @@ from .clean_dataset import (
     unit_key_text_ranks_of,
 )
 from .run_log.lineage import lineage_of, read_lineage
-from .model_cards import cox_card_of, model_id_of
+from .model_cards import cox_card_of, full_name_of, model_id_of
 from .records import ArtifactData, LineageEntry, ModelToWrite, StepInputs, StepResult
 from .steps_explore import SEED, _opened_columns, _table_artifact
 from .steps_explore_model_details import (
@@ -25,8 +25,8 @@ from .steps_explore_model_details import (
 )
 from .steps_explore_run_log import log_time_to_event_models
 from .suite_models import (
-    FittedModel, TimeToEventScores, complete_follow_up_of, cox_pooled_levels_of, model_row,
-    pooled_levels_lineage_of, time_to_event_fits_of, time_to_event_scores_of,
+    FittedModel, TimeToEventFit, TimeToEventScores, complete_follow_up_of, cox_pooled_levels_of,
+    model_row, pooled_levels_lineage_of, time_to_event_fits_of, time_to_event_scores_of,
 )
 from .text import number_text
 
@@ -99,13 +99,14 @@ def _time_to_event_models_of(inputs: StepInputs, profile: dict[str, object],
     durations, training = followed.durations, followed.training
     fits, warned = time_to_event_fits_of(durations, followed.columns, sets, profile["types"],
                                          training, level=level,
-                                         cox=chosen is None or "cox" in chosen)
+                                         cox=chosen is None or "cox" in chosen,
+                                         target=target)
     scores = time_to_event_scores_of(fits, durations.at(~training), followed.units,
                                      level=level, seed=SEED)
     result = StepResult(lineage_entries=entries, sizes={
         "baseline_fits": len(sets), "cox_fits": sum(fit.row == "cox" for fit in fits)})
     result.artifacts.extend(_time_to_event_artifacts_of(
-        target, scores, sets, level, int(training.sum()), int((~training).sum())))
+        target, scores, fits, sets, level, int(training.sum()), int((~training).sum())))
     if warned:
         result.artifacts.append(_model_warnings_table(target, warned))
     saved = [fit.saved for fit in fits if fit.saved is not None]
@@ -114,7 +115,8 @@ def _time_to_event_models_of(inputs: StepInputs, profile: dict[str, object],
                                           result.lineage_entries))
     result.study_items.extend(ModelToWrite(target=target, fit=fit) for fit in saved)
     log_time_to_event_models(inputs, profile, {TRAINING: int(training.sum()),
-                                               VALIDATION: int((~training).sum())}, result)
+                                               VALIDATION: int((~training).sum())}, result,
+                             fits)
     return result
 
 
@@ -156,7 +158,14 @@ def _cox_cards_of(inputs: StepInputs, profile: dict[str, object], saved: list[Fi
     return cards
 
 
+def _full_name_of(fit: TimeToEventFit, target: str) -> str:
+    """The full name of a time-to-event `target`'s model (`model_cards.full_name_of`)."""
+    read = [] if fit.saved is None else fit.saved.predictors
+    return full_name_of(fit.row, target, fit.set_name, len(read), {})
+
+
 def _time_to_event_artifacts_of(target: str, scores: TimeToEventScores,
+                                fits: list[TimeToEventFit],
                                 sets: dict[str, list[str]], level: float, trained: int,
                                 validation: int) -> list[ArtifactData]:
     """A time-to-event Target's scores, leaderboard and horizon calibration tables, from its
@@ -181,7 +190,7 @@ def _time_to_event_artifacts_of(target: str, scores: TimeToEventScores,
                      "largest Harrell's C, each with its interval and its family. "
                      "tied_with_winner marks a model whose interval overlaps the winner's; "
                      "family_best, the best of each family."),
-            n=validation, data=_time_to_event_leaderboard_of(target, scores.table)),
+            n=validation, data=_time_to_event_leaderboard_of(target, scores.table, fits)),
         ArtifactData(
             id=artifact_id_of(HORIZON_CALIBRATION, target), kind="table",
             title=f"Each model of {target}: its predicted share without the event at each "
@@ -195,15 +204,21 @@ def _time_to_event_artifacts_of(target: str, scores: TimeToEventScores,
             n=validation, data=scores.calibration)]
 
 
-def _time_to_event_leaderboard_of(target: str, table: pd.DataFrame) -> pd.DataFrame:
+def _time_to_event_leaderboard_of(target: str, table: pd.DataFrame, fits: list[TimeToEventFit]
+                                  ) -> pd.DataFrame:
     """Every model of the time-to-event Target `target`'s scores `table`, best first by the
     largest Harrell's C (a tie goes to the model first in `table`, an undefined C last), each at
     its `slot` from 1, with its family, `tied_with_winner` where its interval overlaps the
-    winner's (never the winner's own row) and `family_best`, the best of each family."""
+    winner's (never the winner's own row) and `family_best`, the best of each family. `fits`
+    gives each model's number in the run and what its full name says."""
     order = np.argsort(-table["harrell_c"].fillna(-np.inf).to_numpy(), kind="stable")
     board = table.iloc[order].reset_index(drop=True)
+    fit_of = {fit.name: fit for fit in fits}
+    named = [fit_of[name] for name in board["model"]]
     board = pd.DataFrame({
         "slot": np.arange(1, len(board) + 1), "model": board["model"],
+        "number": [fit.number for fit in named],
+        "full_name": [_full_name_of(fit, target) for fit in named],
         "model_id": [model_id_of(target, name) for name in board["model"]],
         "family": [model_row(row).family for row in board["row"]],
         "harrell_c": board["harrell_c"], "harrell_c_low": board["harrell_c_low"],

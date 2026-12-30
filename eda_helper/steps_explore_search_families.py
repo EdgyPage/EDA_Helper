@@ -36,7 +36,8 @@ def _plain_trials_of(found: _SearchRows, models: Iterable[str]
                 and found.listed({search.PREDICTORS_STAGE: fit.predictor_set})
                 == list(fit.predictors)):
             trials.append((StageTrial(option=fit.predictor_set, stand_in=fit.row,
-                                      validation_score=loss[0], validation_interval=loss[1]),
+                                      validation_score=loss[0], validation_interval=loss[1],
+                                      number=fit.number),
                            fit))
     return trials
 

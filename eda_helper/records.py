@@ -538,12 +538,26 @@ class SearchCandidate:
 @dataclass(frozen=True, kw_only=True)
 class StageTrial:
     """The Validation score and interval for one option fitted with one model, `stand_in`: a
-    stand-in, or any model whose fit helps choose its Family's Predictor list."""
+    stand-in, or any model whose fit helps choose its Family's Predictor list. `number` is the
+    fit's in its run (`fit_numbers`), None where it has none."""
 
     option: str
     stand_in: str
     validation_score: float
     validation_interval: tuple[float, float]
+    number: int | None = None
+
+
+@dataclass(frozen=True, kw_only=True)
+class UnscoredTrial:
+    """One `option` a model, `stand_in`, tried at a stage that got no Validation score: its
+    fit's `number`, None where no fit began, and the `refusal` that stopped its scoring, if one
+    did."""
+
+    option: str
+    stand_in: str
+    number: int | None = None
+    refusal: str = ""
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -569,7 +583,8 @@ class SearchStageResult:
     """One stage's options and trials, with the option each stand-in model chose.
 
     `choices` maps each stand-in model's name to its chosen option. `comparisons` holds the
-    paired comparisons that decided a choice, where the stage made any.
+    paired comparisons that decided a choice, where the stage made any, and `unscored` each
+    option tried that has no trial.
     """
 
     stage: str
@@ -577,6 +592,7 @@ class SearchStageResult:
     trials: list[StageTrial]
     choices: dict[str, str]
     comparisons: list[StageComparison] = field(default_factory=list)
+    unscored: list[UnscoredTrial] = field(default_factory=list)
 
 
 @dataclass(frozen=True, kw_only=True)

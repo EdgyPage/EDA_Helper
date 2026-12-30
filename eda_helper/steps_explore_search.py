@@ -16,6 +16,7 @@ import pandas as pd
 from . import bayesian_network, intervals
 from .artifacts import artifact_id_of, artifact_of
 from .branch import Branch
+from .fit_numbers import numbered_fits
 from .moves import Record, Start
 from .records import ArtifactData, Proposal, StepInputs, StepResult
 from .run_file import OUT, SHRINK_CYCLES
@@ -91,6 +92,12 @@ class SearchedBranch:
 
 
 def search_branch(inputs: StepInputs, branch: Branch, saved: FitCheckpoints) -> SearchedBranch:
+    """`_searched`, each fit it begins numbered as the `branch`'s (`fit_numbers`)."""
+    with numbered_fits(saved.run_folder, branch):
+        return _searched(inputs, branch, saved)
+
+
+def _searched(inputs: StepInputs, branch: Branch, saved: FitCheckpoints) -> SearchedBranch:
     """Search `branch` for its Target's models: the fills, rote features and interactions
     learned on its own Training rows, the plain fits on every Predictor it may read ("full")
     and on those the pruning Decisions keep ("pruned"), and the guided search beside them

@@ -32,6 +32,7 @@ from eda_helper import (steps_explore, steps_explore_confirmation, steps_explore
                         steps_explore_search_rounds, suite_models)
 from eda_helper.artifacts import artifact_id_of, artifact_of
 from eda_helper.clean_dataset import PARTS, open_clean_dataset
+from eda_helper.fit_numbers import numbered_fits
 from eda_helper.guide import entries_of
 from eda_helper.model_cards import card_id_of
 from eda_helper.records import (ModelToWrite, Proposal, SearchCandidate, SearchStageResult,
@@ -293,7 +294,9 @@ def test_a_pinned_class_kernel_card_keeps_the_run_file_request_and_caps_its_samp
 
     monkeypatch.setattr(search, "run_search", resume)
     for _ in range(2):
-        result = searched(inputs)
+        # A run's fits are numbered in the folder that holds its Checkpoints.
+        with numbered_fits(tmp_path):
+            result = searched(inputs)
         board = board_in(result)
         name, = board.loc[~plain_rows(board), "model"]
         card = card_json_of(result, "value", name)

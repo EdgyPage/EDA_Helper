@@ -44,6 +44,8 @@ PREPARATION_RULE = (
 OFFER, FIT, READ, CHOICE = "offer", "fit", "read", "choice"
 # The search's steps that offer nothing: they try settings, a second-best option or a pin.
 HALVING_STEP, RUNNER_UP_STEP, PINNED_STEP = "halving", "runner_up", "pinned"
+# The plain fits, made before the search, whose losses it reads in place of a fit of its own.
+PLAIN_STEP = "plain_fit"
 
 
 def stage_options_of(target_type: str) -> dict[str, list[str]]:
@@ -205,8 +207,9 @@ class OfferedMove:
     model, its choices and settings, and the Training and Validation rows; `compare`, which
     gives how much a model's second choices lower the first ones' loss on the same rows (None:
     the smallest loss wins); `options_at`, those of the options a stand-in tries at its choices
-    so far, None for all; and `models_of`, the models that try a move `by_model`, given each
-    one's choices so far."""
+    so far, None for all; `models_of`, the models that try a move `by_model`, given each one's
+    choices so far; and `recall`, which is told of a fit read back from its Checkpoint: what
+    `fit` was given, then the score it gave and the fit's number."""
 
     move: Move
     fit: Callable[[str, str, dict[str, str], dict[str, int], np.ndarray, np.ndarray],
@@ -218,6 +221,9 @@ class OfferedMove:
                        np.ndarray], PairedGain] | None = None
     options_at: Callable[[dict[str, str]], list[str]] | None = None
     models_of: Callable[[dict[str, dict[str, str]]], list[str]] | None = None
+    recall: Callable[[str, str, dict[str, str], dict[str, int], np.ndarray, np.ndarray,
+                      tuple[float, tuple[float, float]] | ScoreRefusal | None, int | None],
+                     None] | None = None
 
 
 # --- The one record ---------------------------------------------------------------------------
@@ -230,7 +236,8 @@ class Entry:
     offer). `score` is an offer's cheap score, else the option's Validation loss with its
     `interval`, each None where it has none. `reason` says why it was offered or chosen, and
     `comparison` is the paired comparison that decided a choice, if one did. `candidate` is the
-    model's one taken in the end, on its last choice alone. `cycle` counts from 1."""
+    model's one taken in the end, on its last choice alone. `cycle` counts from 1. `number` is
+    the number of the fit the entry is about (`fit_numbers`), None where it is about none."""
 
     kind: str
     step: str
@@ -242,6 +249,7 @@ class Entry:
     comparison: StageComparison | None = None
     candidate: SearchCandidate | None = None
     cycle: int = 1
+    number: int | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -272,7 +280,8 @@ class Record:
         """The Validation loss of each fit of the stages and the halving, None where it had
         none: what the search's path counts."""
         return [entry.score for entry in self.entries
-                if entry.kind == FIT and entry.step not in (RUNNER_UP_STEP, PINNED_STEP)]
+                if entry.kind == FIT
+                and entry.step not in (PLAIN_STEP, RUNNER_UP_STEP, PINNED_STEP)]
 
     @property
     def candidates_taken(self) -> list[SearchCandidate]:
@@ -291,7 +300,8 @@ def _stage_of(step: str, entries: list[Entry]) -> SearchStageResult:
     return SearchStageResult(
         stage=step, options=[entry.option for entry in entries if entry.kind == OFFER],
         trials=[StageTrial(option=entry.option, stand_in=entry.model,
-                           validation_score=entry.score, validation_interval=entry.interval)
+                           validation_score=entry.score, validation_interval=entry.interval,
+                           number=entry.number)
                 for entry in entries if entry.kind in (FIT, READ) and entry.score is not None],
         choices={entry.model: entry.option for entry in choices},
         comparisons=[entry.comparison for entry in choices if entry.comparison is not None])
