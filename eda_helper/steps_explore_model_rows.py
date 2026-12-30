@@ -17,6 +17,7 @@ import pandas as pd
 
 from . import bayesian_network
 from .augmentation import balanced_row_count_of
+from .branch import Branch
 from .checkpoints import ModelsCheckpoints, fingerprint_of, rows_fingerprint
 from .cache import read_column_index
 from .clean_dataset import (LEFT_OUT_COLUMN, PART_COLUMN, PARTS, VALIDATION, open_clean_dataset,
@@ -31,7 +32,8 @@ from .steps_explore import SEED, _column_types_of, _every_predictor_in, _opened_
 from .steps_prepare import WEIGHT_COLUMN
 from .suite_models import (
     EXPLANATORY_ROWS, TRAINING, FittedModel, KeptFits, ModelFits, ModelRow, ModelRows,
-    ModelScores, effective_settings_of, fitted_models_of, model_row, model_rows_of, settings_of,
+    ModelScores, effective_settings_of, fit_with_warnings, fitted_models_of, model_row,
+    model_rows_of, settings_of,
 )
 from .text import number_text
 from .wording import joined_as_list
@@ -261,9 +263,11 @@ class _ExploreNetwork:
 
 
 def _explore_network_of(study_folder: Path, profile: dict[str, object], graph: CausalGraph,
-                         types: dict[str, str], level: float,
-                         settings: dict[str, object]) -> _ExploreNetwork:
-    """Fit the selected graph from the same Clean dataset and Split as the Target's suite."""
+                         types: dict[str, str], level: float, settings: dict[str, object],
+                         branch: Branch | None = None) -> _ExploreNetwork:
+    """Fit the selected graph from the same Clean dataset and Split as the Target's suite, on
+    the rows of `branch` where it is given. A branch that may not read every column of the
+    graph has no fit of it."""
     target = profile["target"]
     names = bayesian_network.graph_columns_of(graph)
     if target not in names:
@@ -272,6 +276,14 @@ def _explore_network_of(study_folder: Path, profile: dict[str, object], graph: C
             "has no Node that measures this Target.",))
     unit = profile["unit_key"]
     columns = _network_columns_of(study_folder, profile, names, types)
+    if branch is not None:
+        barred = [name for name in names if not branch.may_read(name)]
+        if barred:
+            return _ExploreNetwork(warnings=(
+                f"The Bayesian network was skipped for {target!r}. Causal graph "
+                f"{graph.version} has columns this search may not read: "
+                f"{joined_as_list(barred)}.",))
+        columns = branch.marked_columns_of(columns)
     try:
         network = bayesian_network.fit_network(
             columns, graph, column_types=types, seed=SEED, level=level, unit_key=unit,
@@ -310,8 +322,9 @@ def _with_network_fit(rows: ModelRows, fits: ModelFits,
         warnings.append(f"The Bayesian network was skipped for {rows.target!r}. It shares "
                         "no complete rows with the other models in Validation.")
         return rows, replace(fits, warnings=warnings)
-    fit = model_row(bayesian_network.MODEL).fit(replace(local, graph_regression=network.fit),
-                                               "full")
+    # The regression was fitted with the graph, and its warnings are the network's.
+    fit, _ = fit_with_warnings(model_row(bayesian_network.MODEL),
+                               replace(local, graph_regression=network.fit), "full")
     return compared, ModelFits(fits=[*fits.fits, fit], warnings=warnings)
 
 
@@ -454,9 +467,10 @@ def _columns_read_by(names: Iterable[str], sources: dict[str, list[str]]) -> set
 
 
 def _named_network_of(study_folder: Path, profile: dict[str, object], added: list[str],
-                       chosen: list[str] | None, level: float,
-                       settings: dict[str, object]) -> _ExploreNetwork:
-    """Choose a graph only when the Run file names the Bayesian network."""
+                       chosen: list[str] | None, level: float, settings: dict[str, object],
+                       branch: Branch | None = None) -> _ExploreNetwork:
+    """Choose a graph only when the Run file names the Bayesian network, and fit it for
+    `branch` where it is given (`_explore_network_of`)."""
     if bayesian_network.MODEL not in (*added, *(chosen or [])):
         return _ExploreNetwork()
     types, *_ = _column_types_of(study_folder, profile["dataset"], [])
@@ -465,4 +479,4 @@ def _named_network_of(study_folder: Path, profile: dict[str, object], added: lis
         return _ExploreNetwork(warnings=(
             f"The Bayesian network was skipped for {profile['target']!r}. The Study has no "
             "drawn Causal graph with all its columns in this Clean dataset.",))
-    return _explore_network_of(study_folder, profile, graph, types, level, settings)
+    return _explore_network_of(study_folder, profile, graph, types, level, settings, branch)

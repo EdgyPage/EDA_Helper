@@ -2380,7 +2380,7 @@ def test_no_step_between_reads_the_run_plan_s_result() -> None:
             if (isinstance(node, ast.Constant) and node.value == "run_plan_proposal"
                     or isinstance(node, ast.alias) and node.name == "RUN_PLAN_STEP"):
                 readers.add(path.stem)
-    assert readers == {"steps_explore_models"}, (
+    assert readers == {"steps_explore_search"}, (
         "a step before the models step that reads the Run plan's result must run again when "
         "a change to that result reaches it")
 
