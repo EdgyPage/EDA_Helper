@@ -377,6 +377,10 @@ changed as in explore.
 
 ## The Dashboard and the Run file
 
+- **The help on `spread_by`**
+  - 0.5: "A column to compare the Target's spread across, group by group, such as site. Leave it empty for none."
+  - Now: "A column that groups rows into periods, such as a week, a batch or a shift. An effects or experiment run reads
+    each level's spread across them. Leave it empty for none."
 - **Rounds of the search**
   - 0.5: "How much the guided search rules out, in rounds that only remove. "gate" compares two simple models with
     a baseline before each Target's search, and skips the search where neither they nor a plain fit shows clear

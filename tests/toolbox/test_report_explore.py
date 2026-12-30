@@ -1821,6 +1821,14 @@ def test_the_overview_leads_with_principal_findings_passing_the_shared_check(
     assert_the_overview_leads_with_principal_findings(example)
 
 
+def test_the_line_on_the_level_sets_prediction_intervals_apart(example: Written) -> None:
+    # 0.6's beginner reader, stop 35: "Every interval here is a 95% interval", beside an
+    # interval made to hold 90%.
+    opening = shown(example.report_file.read_text(encoding="utf-8"))
+    assert ("Hypothesis tests are judged at 5%. A prediction interval is of another kind: it "
+            "was set to hold 90.0% of the actual values.") in opening
+
+
 def test_every_principal_finding_is_a_number_claim(example: Written) -> None:
     # Each finding goes through the one shared type: its number, its 95% interval, how sure it
     # is and where its detail is, in report_claims' words; none is written by explore itself.

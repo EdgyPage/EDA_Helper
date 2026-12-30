@@ -806,7 +806,8 @@ def test_the_consistency_sentence_says_the_difference_and_whether_chance_gives_i
                                                       earlier_days=None, level=0.95)
     assert steps_effects._consistency_sentence(_confirmed(1.6, (1.4, 1.8)), earlier, apart,
                                                level=0.95) == (
-        "It is not consistent with the earlier estimate on the Confirmation part: the two "
+        "It is not consistent with the earlier estimate on the Confirmation part: it is larger "
+        "there, and the two "
         "differ by 0.60 (95% interval 0.38 to 0.82), more than chance alone gives with this "
         "many Units in each part.")
     check = steps_effects._consistency_sentence(
