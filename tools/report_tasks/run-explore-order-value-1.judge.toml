@@ -280,3 +280,13 @@ request = "You predict new rows with the Data packet's script. Which column of t
 answer = "outside_training"
 grade = "name"
 from = "publication.json: overview.findings"
+
+# trap: 0.6. order_value is skewed, so its models share one interval, and their coverage says
+# nothing of which model is better (from round 10's comments).
+[[task]]
+id = "analyst-same-coverage"
+persona = "analyst"
+request = "On the rows set aside, every order_value model's prediction intervals cover the same share, 90.8%. Does that show that the models predict equally well?"
+answer = "no"
+grade = "yes-no"
+from = "table:confirmation-coverage-order_value"

@@ -124,3 +124,14 @@ answer = 13463
 grade = "number"
 tolerance = 0
 from = "table:sample-ratio"
+
+# two pages: the design reads 50,183 rows, and its combinations hold 49,765 (from round 10's
+# comments).
+[[task]]
+id = "analyst-rows-in-no-group"
+persona = "analyst"
+request = "The experiment read 50,183 rows. How many of them are in no combination of channel and priority?"
+answer = 418
+grade = "number"
+tolerance = 0
+from = "table:experiment-cells"
