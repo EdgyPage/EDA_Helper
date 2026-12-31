@@ -34,3 +34,7 @@ Found by [01](01-the-adversarial-set.md), on today's Toolbox. Each says somethin
 ## Comments
 
 - 2026-12-30, from 39: 0.6's finished Report shows the bins' fault in words too. Four Proposals said "improved on the unbinned fit" where the interval of the gain held 0 ([the reading](../../eda-helper-v0.6/reports/41-what-the-reading-found.md), model pages 2). Give the gain with its interval.
+- 2026-12-31, maintainer, before the tests phase, **what is ready.** `raw_statistics` and the log's `statistics_kept` (31) hold each fit's counts, and `option_offered`, `option_chosen` and a feature check's purpose (30) name what was tried. The search of Segments is held ([D73](../decisions.md#d73---the-search-is-held-until-its-pieces-are-right)): this ticket is today's bins, splines and Leads, and builds nothing for 14.
+  - *Every step's gate counts the Predictors tried,* and its interval is by whole Units. Give the gain with its interval wherever a page says "improved".
+  - *Size of the check:* enough empty Studies that 5% can be told from 10%, small ones, and marked `slow` where they take long. The figures go in this ticket.
+  - *Built beside this one:* 45. `docs/guide` and `CHANGES.md` are shared: keep to your own entries.

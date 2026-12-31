@@ -369,15 +369,7 @@ def _category_models_of(inputs: StepInputs, profile: dict[str, object], column: 
         _without_refusals(searched.fits, left_out).fits, rows, settings_of)]
     searched.result.study_items.extend(items)
     _keep_final_fits(searched)
-    where = f"the rows where {branch.rule}"
-    record = replace(_model_setup_artifact(rows, setup),
-                     id=artifact_id_of(CATEGORY_PROFILE, branch.target, branch.label),
-                     title=f"The models of {branch.target} on {where}: their Predictors and "
-                           "the models added")
-    table = replace(_model_score_table_of(rows, scores),
-                    id=artifact_id_of(CATEGORY_SCORES, branch.target, branch.label),
-                    title=f"Each model of {branch.target} on {where}, scored on the "
-                          "Validation part")
+    record, table = _category_records_of(searched, scores)
     result = StepResult(
         artifacts=[record, table, *statistics.artifacts, *([] if card is None else [card])],
         # A column another search made too is made here from other rows, so each says where.
@@ -392,6 +384,23 @@ def _category_models_of(inputs: StepInputs, profile: dict[str, object], column: 
     if leader is None:
         return result, None
     return result, _compared_line_of(searched, leader, inside, all_rows)
+
+
+def _category_records_of(searched: SearchedBranch, scores: ModelScores
+                         ) -> tuple[ArtifactData, ArtifactData]:
+    """The record of a category's search, its features and choices, and the table of its models'
+    `scores`, each under the branch's own id."""
+    rows, branch = searched.rows, searched.branch
+    where = f"the rows where {branch.rule}"
+    record = replace(_model_setup_artifact(rows, searched.record),
+                     id=artifact_id_of(CATEGORY_PROFILE, branch.target, branch.label),
+                     title=f"The models of {branch.target} on {where}: their Predictors and "
+                           "the models added")
+    table = replace(_model_score_table_of(rows, scores),
+                    id=artifact_id_of(CATEGORY_SCORES, branch.target, branch.label),
+                    title=f"Each model of {branch.target} on {where}, scored on the "
+                          "Validation part")
+    return record, table
 
 
 def _with_own_counts(rows: ModelRows, inside: np.ndarray, split_columns: dict[str, pd.Series]

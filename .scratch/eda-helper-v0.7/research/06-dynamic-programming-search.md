@@ -75,7 +75,7 @@ D70's note was written from abstracts. Corrections first, then what carries over
 | "No bound carries over as it is" | Confirmed, and it is stronger than that for Validation: see below. |
 
 **The closest prior work isn't in D70:** van den Bos, van der Linden and Demirović (ICML 2024) search optimal regression trees with a
-linear model in each leaf. For one column a leaf they fit from running sums (n, Σy, Σy², Σx, Σx², Σxy) and solve two levels at once
+linear model in each leaf. For one column a leaf they fit from running sums (n, the sum of y, the sum of y², the sum of x, the sum of x², the sum of xy) and solve two levels at once
 from sums over pairs of yes/no columns. For many columns a leaf they found no such breakdown and call it "an open challenge"; their
 code turns the look-ahead off there. They split only on columns cut beforehand, and report rows scaling in a line and columns
 exponentially **[paper]**.

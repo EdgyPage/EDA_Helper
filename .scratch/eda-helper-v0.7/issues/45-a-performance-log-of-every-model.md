@@ -46,3 +46,7 @@ A new module for the log, 31's score publisher, `replay_functions.py`, the Repor
 ## Comments
 
 - 2026-12-30, from 41: *share of the best found* reads too high, by 1 to 3 points at 5,000 rows and 5 to 11 at 1,200 on Confirmation, and says nothing with a yes in 2% at 1,200. Show it from Confirmation, as "at most". *Share of the ceiling* leans little for a number and a yes in 50% at 5,000 rows, but its interval is about 60 points wide: show it as a range, never as one number.
+- 2026-12-31, maintainer, before the tests phase, **what is ready.** `raw_statistics.statistics_of` and `served_statistics_of`, and `run_log.statistics_of` which reads them back (31), have every measure's counts and sums: make the log from them and count nothing again. A category's own fits are there too, under their branch (13), and a table of each category's model beside the all-rows one is `CATEGORY_SEARCHES`.
+  - *Signal recovered,* by 41's finding below: from Confirmation, "at most", and the ceiling as a range, never one number. Where neither can be said, say why.
+  - It chooses no model, and changes no published score.
+  - *Built beside this one:* 26. `docs/guide` and `CHANGES.md` are shared: keep to your own entries.

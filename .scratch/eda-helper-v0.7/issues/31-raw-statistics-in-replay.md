@@ -77,3 +77,4 @@ Use an independent calculation for rates, losses, paired changes and intervals. 
 | What the log holds of a fit's statistics on a part | `steps_explore_model_statistics.fit_statistics_of` (0.7's 31) |
 | A run's raw statistics and kept predictions, read back | `run_log.statistics_of`, `run_log.kept_predictions_of` (0.7's 31) |
 - 2026-12-30, maintainer: the packet's README and the run log's page now say that the kept-predictions tables hold each row's actual value, and to leave them out of a shared packet. Copilot file 36 says it too.
+- 2026-12-30, **byte check,** 37ba21a8 to e1c535e6: 388 of 3,809 files differ, from the new counts in the log, the kept predictions, the register's losses of the baseline, and each Replay script's new step. No leaderboard or Model card.
