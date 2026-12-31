@@ -20,16 +20,17 @@ from . import fit_numbers, intervals, moves, search
 from .augmentation import balanced_row_count_of
 from .cache import stated_sample
 from .checkpoints import inner_part, rows_fingerprint, write_inner_line
-from .clean_dataset import TRAINING
+from .clean_dataset import TRAINING, VALIDATION
 from .fit_numbers import DesignFingerprints
 from .model_cards import fitted_on_list
 from .run_file import SETTINGS
 from .steps_explore import SEED
 from .steps_explore_model_rows import _part_positions_of, _units_at, _weights_at
+from .steps_explore_model_statistics import fit_statistics_of
 from .suite_models import (
-    CHANCE_TYPES, KERNEL_SVM, FittedModel, ModelRows, ScoreRefusal, chance_refusal_of,
-    effective_settings_of, kernel_column_cap, prediction_ranking_of, predictions_of,
-    ranking_keys_of, settings_of,
+    BAYESIAN_NETWORK_ROW, CHANCE_TYPES, KERNEL_SVM, FittedModel, ModelRows, ModelScores,
+    ScoreRefusal, chance_refusal_of, effective_settings_of, kernel_column_cap,
+    prediction_ranking_of, predictions_of, ranking_keys_of, settings_of,
 )
 
 
@@ -394,11 +395,12 @@ def _loss_of(rows: ModelRows, positions: np.ndarray, fits: list[FittedModel], *,
     interval resampling whole Units. Missing chances give a ScoreRefusal, a nonfinite
     score or interval gives None. `draws`, where given, gains the loss on each batch of
     resamples, the same resamples for every fit scored on the same rows. One fit's loss is kept
-    by its number, with its loss on the rows it was fitted on, those at `training`, or else
-    every Training row (`_training_loss_of`)."""
-    keys = _validation_keys(rows, positions, fits)
-    if isinstance(keys, ScoreRefusal):
-        return keys
+    by its number, with the raw statistics behind it, and the same on the rows it was fitted on,
+    those at `training`, or else every Training row (`_training_loss_of`)."""
+    predicted = _predictions_at(rows, positions, fits)
+    if isinstance(predicted, ScoreRefusal):
+        return predicted
+    keys = _ranking_keys_at(rows, positions, predicted)
 
     def loss(counts: np.ndarray) -> dict[str, np.ndarray]:
         measured = keys(counts)
@@ -417,42 +419,76 @@ def _loss_of(rows: ModelRows, positions: np.ndarray, fits: list[FittedModel], *,
     if not all(np.isfinite([point, low, high])):
         return None
     if len(fits) == 1:
-        fit_numbers.record_loss(fits[0].number, point, (low, high), partial(
-            _training_loss_of, rows, fits[0], training, most=len(positions)))
+        fit_numbers.record_loss(
+            fits[0].number, point, (low, high),
+            partial(fit_statistics_of, rows, VALIDATION, positions, predicted[0]),
+            partial(_training_loss_of, rows, fits[0], training, most=len(positions)))
     return point, (low, high)
 
 
+def keep_final_losses(rows: ModelRows, fits: list[FittedModel], scores: ModelScores) -> None:
+    """Keep the loss of each of `fits` that `scores` has and the search never scored, such as
+    the baseline's, as `_loss_of` keeps the others'. Its interval is of the resamples it was
+    scored on, so nothing is drawn again."""
+    for fit in fits:
+        if fit.name not in scores.predictions or not fit_numbers.lacks_loss(fit.number):
+            continue
+        predicted, draws = scores.predictions[fit.name], scores.ranking_draws[fit.name][:, 0]
+        point = _loss_on_every_unit(rows, scores.positions,
+                                    _ranking_keys_at(rows, scores.positions, [predicted]))
+        # One Unit can't be resampled, so its rows give no draws.
+        if not len(draws) or not np.isfinite([point, *draws]).all():
+            continue
+        fitted_on = rows
+        if fit.row == BAYESIAN_NETWORK_ROW and rows.graph_rows is not None:
+            fitted_on = rows.graph_rows
+        fit_numbers.record_loss(
+            fit.number, point, intervals.percentile_interval_of(draws, scores.level),
+            partial(fit_statistics_of, rows, VALIDATION, scores.positions, predicted),
+            partial(_training_loss_of, fitted_on, fit, None, most=len(scores.positions)))
+
+
 def _training_loss_of(rows: ModelRows, fit: FittedModel, training: np.ndarray | None, *,
-                      most: int) -> float | None:
-    """The leading ranking key of `fit` on the rows at `training`, None for every Training row:
-    on a stated sample past `most` of them, so it costs no more than the Validation loss it
-    stands beside. None where it has none."""
+                      most: int) -> tuple[float, dict[str, object]] | None:
+    """The leading ranking key of `fit` on the rows at `training`, None for every Training row,
+    with its raw statistics there: on a stated sample past `most` of them, so it costs no more
+    than the Validation loss it stands beside. None where it has none."""
     if training is None:
         training = _part_positions_of(rows, TRAINING)
     if len(training) > most:
         training = training[stated_sample(len(training), most, SEED).rows]
-    keys = _validation_keys(rows, training, [fit])
-    if isinstance(keys, ScoreRefusal):
+    predicted = _predictions_at(rows, training, [fit])
+    if isinstance(predicted, ScoreRefusal):
         return None
-    loss = _loss_on_every_unit(rows, training, keys)
-    return loss if np.isfinite(loss) else None
+    loss = _loss_on_every_unit(rows, training, _ranking_keys_at(rows, training, predicted))
+    if not np.isfinite(loss):
+        return None
+    return loss, fit_statistics_of(rows, TRAINING, training, predicted[0])
 
 
-def _validation_keys(rows: ModelRows, positions: np.ndarray, fits: list[FittedModel]
-                     ) -> Callable[[np.ndarray], dict[str, np.ndarray]] | ScoreRefusal:
-    """Each of `fits`' leading ranking key (smaller better, as the leaderboards rank) on the
-    rows at `positions`, by its place, as one function of a batch of Unit resamples."""
-    actual = rows.values[positions]
-    units = _units_at(rows, positions)
-    weights = _weights_at(rows, positions)
-    statistics = []
+def _predictions_at(rows: ModelRows, positions: np.ndarray, fits: list[FittedModel]
+                    ) -> list[np.ndarray] | ScoreRefusal:
+    """What each of `fits` predicts on the rows at `positions`, or why one can't be scored."""
+    predictions = []
     for fit in fits:
         predicted = predictions_of(fit, rows, positions)
         refusal = chance_refusal_of(rows.target_type, predicted)
         if refusal is not None:
             return refusal
-        statistics.append(prediction_ranking_of(actual, predicted, units,
-                                                rows.target_type, weights))
+        predictions.append(predicted)
+    return predictions
+
+
+def _ranking_keys_at(rows: ModelRows, positions: np.ndarray, predictions: list[np.ndarray]
+                     ) -> Callable[[np.ndarray], dict[str, np.ndarray]]:
+    """The leading ranking key (smaller better, as the leaderboards rank) of each fit's
+    `predictions` of the rows at `positions`, by its place, as one function of a batch of Unit
+    resamples."""
+    actual = rows.values[positions]
+    units = _units_at(rows, positions)
+    weights = _weights_at(rows, positions)
+    statistics = [prediction_ranking_of(actual, predicted, units, rows.target_type, weights)
+                  for predicted in predictions]
 
     def keys(counts: np.ndarray) -> dict[str, np.ndarray]:
         return {str(place): ranking_keys_of(each(counts), rows.target_type)[:, 0]

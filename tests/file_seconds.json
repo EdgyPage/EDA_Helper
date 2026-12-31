@@ -126,6 +126,8 @@
   "tests/toolbox/test_predictions_time_text_place.py": 86.4,
   "tests/toolbox/test_predictor_record.py": 10.9,
   "tests/toolbox/test_public_names.py": 5.8,
+  "tests/toolbox/test_raw_statistics.py": 2.7,
+  "tests/toolbox/test_raw_statistics_in_a_run.py": 28.7,
   "tests/toolbox/test_read.py": 9.2,
   "tests/toolbox/test_reader_notes.py": 6.5,
   "tests/toolbox/test_records.py": 0.0,

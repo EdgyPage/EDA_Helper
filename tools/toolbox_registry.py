@@ -197,6 +197,8 @@ FILES: tuple[str, ...] = (
     "moves.py", "steps_explore_search_moves.py",        # 52 what the search may try, one shape
     "fit_numbers.py", "run_log/register.py",            # 05 each fit's number, and the register
     "run_log/search_record.py",                         # 30 the search, from the log alone
+    # 31 the counts and sums behind each score, as explore logs them and as the log gives them
+    "raw_statistics.py", "steps_explore_model_statistics.py", "run_log/statistics.py",
 )
 
 # The layers of the Toolbox's modules, lowest first, each with its modules: a module imports
@@ -219,7 +221,7 @@ LAYERS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "features", "encodings", "group_features", "augmentation", "reduction",
         "graphical_models", "bayesian_network", "interactions", "search",
         "search_comparisons", "branch", "fit_numbers", "moves", "halving", "outliers", "drift",
-        "understanding", "conformal", "error_costs", "capability",
+        "understanding", "conformal", "error_costs", "raw_statistics", "capability",
         "best_level", "survival", "text_features", "locations", "forecasting", "designs",
         "segments_detectable", "segments_best_level", "segments_survival",
         "shuffle_test", "target_gate", "screens", "predictor_record",
@@ -242,7 +244,8 @@ LAYERS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "steps_explore_model_details", "steps_explore_model_fills",
         "steps_explore_model_intervals", "steps_explore_model_leaderboards",
         "steps_explore_model_replay", "steps_explore_model_rows",
-        "steps_explore_model_sizes", "steps_explore_model_time_to_event",
+        "steps_explore_model_sizes", "steps_explore_model_statistics",
+        "steps_explore_model_time_to_event",
         "steps_explore_models", "steps_explore_node_gains", "steps_explore_pruning",
         "steps_explore_run_log", "steps_explore_run_log_search", "steps_explore_run_plan",
         "steps_explore_search", "steps_explore_search_candidates",

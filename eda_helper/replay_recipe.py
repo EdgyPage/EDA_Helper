@@ -43,6 +43,7 @@ from .features import (BAG_OF_WORDS, DATE_PARTS, DISTANCE_BETWEEN, GRID_CELL,
 from .missing_data import MISSING_LEVEL_FILL
 from .page import escaped_text
 from .paths import CLEANING_FOLDER, PACKET_FOLDER
+from .raw_statistics import STANDARD
 from .records import LogRow, StepInputs
 from .refusals import made_or_reason
 from .replay_estimates import (WORKFLOWS_ESTIMATING, DatasetNeeded, Estimates,
@@ -257,7 +258,7 @@ class ReplayedModel:
     `scores` published of it. Of each other dataset its Target reads Predictors from, by name,
     `links` has how it is linked, `linked_used` its `dataset_used` and `linked_columns` its
     columns. `branch` is the id of the branch its fit is part of, and `sets` those of the sets
-    it is in."""
+    it is in. `raw_statistics` holds the counts and sums behind its scores, by part."""
 
     name: str
     target: str
@@ -278,6 +279,7 @@ class ReplayedModel:
     linked_columns: dict[str, dict[str, dict[str, object]]] = field(default_factory=dict)
     branch: str = ""
     sets: list[str] = field(default_factory=list)
+    raw_statistics: dict[str, dict[str, object]] = field(default_factory=dict)
 
     @property
     def file_name(self) -> str:
@@ -506,7 +508,21 @@ def _replayed_model_in(rows: list[LogRow], model: str) -> ReplayedModel:
         levels_kept=by_column["levels_kept"], scores=scores, links=links,
         linked_used={dataset: _dataset_used_in(followed, dataset) for dataset in links},
         linked_columns=linked_columns, branch=branches[0] if branches else "",
-        sets=[row.parameters["set"] for row in followed if row.action == "set_frozen"])
+        sets=[row.parameters["set"] for row in followed if row.action == "set_frozen"],
+        raw_statistics=_raw_statistics_in(followed, list(scored)))
+
+
+def _raw_statistics_in(followed: list[LogRow], parts: list[str]
+                       ) -> dict[str, dict[str, object]]:
+    """The counts and sums behind a model's published scores, for each of the `parts` that has
+    them, from the rows `followed` to it: those of the standard policy, which the scores are
+    of."""
+    found = {}
+    for row in followed:
+        kept = row.parameters
+        if row.action == "statistics_kept" and kept["policy"]["name"] == STANDARD.name:
+            found[kept["part"]] = {name: kept[name] for name in ("rows", "raw", "weighted")}
+    return {part: found[part] for part in PARTS if part in parts and part in found}
 
 
 def _replayed_models_in(rows: list[LogRow]) -> dict[str, ReplayedModel | str]:
@@ -840,9 +856,11 @@ def recipe_of(model: ReplayedModel) -> dict[str, object]:
             function = "score_number_target"
         parts = list(dict.fromkeys(score["part"] for score in model.scores))
         scored = _step(function, parts=parts, **scoring)
+    counted = [_step("compare_raw_statistics")] if model.raw_statistics else []
     return {"version": RECIPE_VERSION, **model.recipe_head(),
-            "steps": [*_data_steps_of(model), *_fit_steps_of(model), scored],
-            "published": model.scores, "versions": model.versions}
+            "steps": [*_data_steps_of(model), *_fit_steps_of(model), *counted, scored],
+            "published": model.scores, "raw_statistics": model.raw_statistics,
+            "versions": model.versions}
 
 
 def _recipe_or_reason_of(model: ReplayedModel) -> dict[str, object] | str:

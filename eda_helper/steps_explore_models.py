@@ -42,12 +42,15 @@ from .steps_explore_model_rows import FitCheckpoints, _part_positions_of, _witho
 from .steps_explore_model_sizes import (
     _leading_measure_of, _predictor_counts_of, _size_group_tables_of, _with_sizes,
 )
+from .steps_explore_model_statistics import add_model_statistics
 from .steps_explore_model_time_to_event import _time_to_event_models_of
 from .steps_explore_node_gains import _graph_nodes_of, _node_gains_of
 from .steps_explore_run_log import log_models
+from .steps_explore_run_log_search import cards_of
 from .steps_explore_search import (
     SearchedBranch, chosen_models_of, pruning_of, search_branch,
 )
+from .steps_explore_search_fits import keep_final_losses
 from .steps_explore_search_rounds import _ruled_out_artifacts
 from .suite_models import (
     MODEL_PROPOSAL_PREFIX, FittedModel, ModelFits, ModelRows, ModelScores, model_row,
@@ -98,9 +101,12 @@ def _branch_models_of(inputs: StepInputs, branch: Branch, saved: FitCheckpoints)
         chosen, _ = chosen_models_of(inputs, branch)
         return _time_to_event_models_of(inputs, profile, sets, entries, chosen)
     searched = search_branch(inputs, branch, saved)
-    _add_scores(inputs, profile, searched)
+    scores = _add_scores(inputs, profile, searched)
+    keep_final_losses(searched.rows, searched.fits.fits, scores)
     _keep_final_fits(searched)
     log_models(inputs, profile, searched)
+    add_model_statistics(inputs, profile, searched.rows, scores, searched.fits.fits,
+                         cards_of(searched.result), searched.result)
     return searched.result
 
 
@@ -123,7 +129,7 @@ def _keep_final_fits(searched: SearchedBranch) -> None:
 
 
 def _add_scores(inputs: StepInputs, profile: dict[str, object],
-                searched: SearchedBranch) -> None:
+                searched: SearchedBranch) -> ModelScores:
     """Add the scores of a searched branch's fits, and what is read from them, to its `result`,
     and the settings later steps replay to its `record`. The surviving fits, the plain fit's
     and the search's, are scored together. The coefficients, trees and learning curves are the
@@ -131,14 +137,14 @@ def _add_scores(inputs: StepInputs, profile: dict[str, object],
     `rounds` ruled out (the record's `ruled_out`) is scored and shown, but has no rank, isn't
     saved and is left out of the later steps. Permutation importance is measured for the models
     in the leaderboards' shown slots and the fits the rounds read. Where the search ran with
-    its rounds, what they ruled out and the record of every Predictor are saved too."""
+    its rounds, what they ruled out and the record of every Predictor are saved too. Gives the
+    scores."""
     rows, setup, result = searched.rows, searched.record, searched.result
     fits, rounds = searched.fits, searched.rounds
-    # Before the scores, only k-nearest neighbours' own check has refused a fit.
-    refused_by_neighbour_check = set(setup.get("refusals", {}))
-    to_score = _without_refusals(fits, setup.get("refusals", {})).fits
-    scores = validation_scores_of(to_score, rows, SEED, keep_ranking_draws=True)
-    refusals = setup.get("refusals", {}) | scores.refusals
+    refused = setup.get("refusals", {})  # so far, only by k-nearest neighbours' own check
+    scores = validation_scores_of(_without_refusals(fits, refused).fits, rows, SEED,
+                                  keep_ranking_draws=True)
+    refusals = refused | scores.refusals
     if refusals:
         fits = _with_refusals_recorded(fits, refusals, setup, result, rows.target)
     scored = _without_refusals(fits, refusals)
@@ -174,7 +180,7 @@ def _add_scores(inputs: StepInputs, profile: dict[str, object],
         fitted_with=_fitted_with_of(profile, setup, decided, calibrated),
         searched=settings_of, network=searched.network,
         measured_then_dropped=set() if rounds is None else rounds.measured_then_dropped,
-        refused_by_neighbour_check=refused_by_neighbour_check))
+        refused_by_neighbour_check=set(refused)))
     # The cards measured the importance of every model that could be the chosen one.
     result.artifacts.extend([
         *_graph_nodes_of(profile, rows, scored.fits, scores, leaderboards, setup,
@@ -182,6 +188,7 @@ def _add_scores(inputs: StepInputs, profile: dict[str, object],
         *_learning_evidence_of(inputs, profile, rows, scored_plain, searched.network)])
     result.study_items.extend(_models_to_write_of(
         _without_refusals(scored, ruled_out).fits, rows, settings_of))
+    return scores
 
 
 def _sized_leaderboards_of(inputs: StepInputs, searched: SearchedBranch, fits: ModelFits,

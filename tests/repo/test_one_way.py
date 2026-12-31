@@ -43,6 +43,9 @@ OTHER_RECORD_MAKERS = ("namedtuple", "collections.namedtuple", "make_dataclass",
 # folder's name ("run"), which is also a word a sentence or a JSON key may hold.
 FIXED_NAMES = {value for name, value in vars(paths).items()
                if name.isupper() and isinstance(value, str) and name != "RUN_PREFIX"}
+# The one of them that is also a JSON key, of the raw counts behind a score: it is a folder's
+# name where it is joined to a path.
+NAMES_ALSO_KEYS = {paths.RAW_FOLDER}
 # What starts an Artifact id built by hand: the prefix of a Data packet folder, and of a check.
 ID_PREFIXES = ("table:", "graph:", "test:", "check:")
 # Each row's one file, which may make its choice the way every other file may not.
@@ -132,7 +135,11 @@ def path_breaks_of(tree: ast.Module) -> int:
     reads_of_file = [node for node in ast.walk(tree)
                      if (isinstance(node, ast.Name) and node.id == "__file__")
                      or (isinstance(node, ast.Attribute) and node.attr == "__file__")]
-    fixed_names = [node for node in code_strings_of(tree) if node.value in FIXED_NAMES]
+    joined = {side for node in ast.walk(tree)
+              if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div)
+              for side in (node.left, node.right)}
+    fixed_names = [node for node in code_strings_of(tree) if node.value in FIXED_NAMES
+                   and (node.value not in NAMES_ALSO_KEYS or node in joined)]
     return len(reads_of_file) + len(fixed_names)
 
 
@@ -217,6 +224,7 @@ PLANTED = [
     ("folder = eda_helper.__file__\n", "a path"),
     ("run_file = folder / 'run.json'\n", "a path"),
     ("packet = folder / 'packet'\n", "a path"),
+    ("raw_data = folder / 'raw' / batch\n", "a path"),
     ("version = (folder / 'version.txt').read_text(encoding='utf-8')\n", "a path"),
     ("html = '<table>'\n", "an HTML table"),
     ("html = f'<TABLE class=\"{name}\">'\n", "an HTML table"),
@@ -242,6 +250,7 @@ PASSING = [
     "raise ValueError('a bug')\n",
     "try:\n    pass\nexcept OSError:\n    raise\n",
     "run_file = folder / paths.RUN_FILE\n",
+    "counts = held['raw']\n",
     'def f() -> None:\n    """Reads run.json and writes a <table> with Path(__file__)."""\n',
     "name = f'{prefix}:{column}'\n",
     "name = 'table:run-plan'\n",

@@ -1020,7 +1020,7 @@ def test_a_script_s_files_hold_only_the_functions_its_model_needs(walk: Explored
                        if isinstance(node, ast.ImportFrom) and node.module != "pathlib"]
         called = {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)}
         assert imported <= called
-        assert imported - {"ROWS_FILE"} <= set(functions)
+        assert imported - {"ROWS_FILE", "RAW_STATISTICS"} <= set(functions)
         # Constants and classes of a script can name a function too.
         named = {name: {node.id for node in ast.walk(ast.parse(source))
                         if isinstance(node, ast.Name)} for name, source in functions.items()}

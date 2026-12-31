@@ -104,12 +104,13 @@ def numbers_of(elements: list[Element]) -> list[int]:
 def how_this_run_decided_problems(run_folder: Path, workflow: str) -> list[str]:
     """What keeps the published Report of the finished run at `run_folder`, a run of the
     Workflow named `workflow`, from showing its run log: a table row for each of the log's
-    rows but those of the fits it tried and of its search's steps, a life for each model it
-    names, and what its log leaves out."""
+    rows but those of the fits it tried, of the statistics behind their scores and of its
+    search's steps, a life for each model it names, and what its log leaves out."""
     rows = run_log.read_log(run_folder / "packet")
     if rows is None:
         return ["The run has no log."]
-    rows = [row for row in rows if row.action not in ("model_tried", *SEARCH_STEPS)]
+    rows = [row for row in rows
+            if row.action not in ("model_tried", "statistics_kept", *SEARCH_STEPS)]
     roots = pages_of(run_folder)
     problems = []
     shown = numbers_of(table_rows(roots))

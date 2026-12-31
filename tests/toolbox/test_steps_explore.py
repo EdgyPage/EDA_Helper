@@ -2018,6 +2018,11 @@ def test_a_long_history_s_kept_scores_leads_and_claims_match_scoring_every_model
         long_history: ConfirmedStudy) -> None:
     result, reference = long_history.result, long_history.every_model
     kept = {*long_history.calls[0][0], suite_models.model_name_of("baseline", "full")}
+    cards = [item.data for item in long_history.inputs.earlier["models"].artifacts
+             if item.id.startswith(f"{model_cards.CARD_PREFIX}:")]
+    kept_ids = {model_cards.model_id_of("value", name) for name in kept}
+    left_out_fits = {f"fit-{card['number']}" for card in cards
+                     if card["model_id"] not in kept_ids}
     every_id = {item.id: item for item in reference.artifacts}
     by_model = {item.id for item in result.artifacts
                 if isinstance(item.data, pd.DataFrame) and "model" in item.data}
@@ -2031,7 +2036,10 @@ def test_a_long_history_s_kept_scores_leads_and_claims_match_scoring_every_model
             left_out += int((~whole["model"].isin(kept)).sum())
             whole = whole[whole["model"].isin(kept)]
         # The order of the rows follows the order of scoring, which is free to change.
-        columns = [name for name in whole if name != "why_scored"]
+        # The kept predictions have a column for each model, or for each of its classes.
+        columns = [name for name in whole
+                   if name != "why_scored" and name.split(" ")[0] not in left_out_fits]
+        assert set(item.data) - {"why_scored"} == set(columns), item.id
         order = [name for name in ("model", "class") if name in whole]
         tables = [table[columns].sort_values(order, kind="stable") if order else table[columns]
                   for table in (item.data, whole)]

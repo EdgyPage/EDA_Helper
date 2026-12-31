@@ -130,9 +130,10 @@ def how_this_run_decided(inputs: StepInputs, links: report.ReportLinks) -> list[
     if links.log is None:
         return [Section(key="no_log", label="No run log",
                         finding=f"<p>{page.escaped_text(NO_LOG)}</p>")]
-    # The register holds the fits tried, and the log the steps of each search: a thousand or
-    # more of each, where this page shows a run's choices.
-    log = [row for row in links.log if row.action not in ("model_tried", *SEARCH_STEPS)]
+    # The register holds the fits tried, and the log the steps of each search and the counts
+    # behind each score: a thousand or more of each, where this page shows a run's choices.
+    log = [row for row in links.log
+           if row.action not in ("model_tried", "statistics_kept", *SEARCH_STEPS)]
     standing = standing_rows(log)
     sections = [_picked_section(standing, links), _linked_section(standing, links),
                 _left_out_section(standing, links), _scripts_section(links),
