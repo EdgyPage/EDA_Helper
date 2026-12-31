@@ -64,6 +64,8 @@ from .text import TINY_NUMBER, number_text, percent_text
 
 SEGMENT_TEST_METHOD = "share of large misses (segments.segment_table_of)"
 FIXED_SHARE = "The interval treats the observed overall share as fixed."
+# A yes/no Target's column of the share of large misses less the share its chances expect.
+LARGE_MISS_EXCESS = "large_miss_excess"
 
 # The share of the overall misses a large miss lies beyond: the 90th percentile.
 LARGE_MISS_QUANTILE = 0.9
@@ -106,7 +108,8 @@ CLUSTER_NOTE = ("A Segment of rows alike in their Predictors, found by clusterin
 # What a ranked Segment the tree or the scan found says beside its p-value in a table scored
 # on the Validation part (`found_note_of` gives each part's).
 FOUND_NOTE = ("Searching these same Validation rows for large misses can make the p-value "
-              "look too small. The adjustment counts only the Segments kept. Confirmation "
+              "look too small. The adjustment counts every group the scan scored. The "
+              "groups the tree looked at and didn't keep aren't counted. Confirmation "
               "scores the Segment on rows the search never saw.")
 # The share of the largest actual value below which two misses differ by rounding alone.
 MISS_ROUNDING = 64 * np.finfo(np.float64).eps
@@ -201,13 +204,16 @@ class Segment:
     is made from; and
     `rows` holds its membership and `positions` gives its ordered row positions. A tree's or
     scan's Segment also keeps its rule as data, in `conditions`, one per column it tests
-    (none for a tree that never split): `rows_meeting` re-forms it on other rows from them."""
+    (none for a tree that never split): `rows_meeting` re-forms it on other rows from them.
+    `searched` is how many groups of rows at the floors the scan that found it scored, and 0
+    for a Segment no scan found."""
 
     name: str
     kind: str
     columns: list[str]
     rows: np.ndarray | _PeriodRows
     conditions: list[SegmentCondition] = field(default_factory=list)
+    searched: int = 0
 
     @property
     def positions(self) -> np.ndarray:
@@ -762,9 +768,12 @@ def segment_table_of(segments: list[Segment], actual: np.ndarray, predicted: np.
     `gap` is how much worse the model does here than overall: the 90th-percentile error less
     the overall one, or for a yes/no Target the overall AUC less this one. `p_value` is
     one-sided, for a share of large misses above the overall share, with a standard error
-    that treats each Unit's rows as moving together; across the ranked Segments with one it
-    is adjusted by Benjamini-Hochberg (`bh_adjusted_p_value`). The gap orders the Segments,
+    that treats each Unit's rows as moving together. For a yes/no Target it tests
+    `LARGE_MISS_EXCESS`, that share less the one the chances themselves expect. Across the
+    ranked Segments with one, and on the Validation part every other group the scan scored,
+    it is adjusted by Benjamini-Hochberg (`bh_adjusted_p_value`). The gap orders the Segments,
     and the p-value asks whether the big misses gather here more than chance would put them.
+    `groups_counted` is how many groups that adjustment counts, this one among them.
     `worst_looking` marks the ranked Segment with the largest gap, which
     `winners_curse_sentence` cautions about. The overall row comes first, then the ranked
     Segments by `gap`, largest first, then those under the floors, then those found by
@@ -816,18 +825,18 @@ def measured_segment_tables_of(segments: list[Segment], actual: np.ndarray,
                                       overall_p90s, yes_no, seed, level, part).items():
             rows[model].append(row)
     return {model: _segment_table_from_rows(model_rows, segments, actual, predictions[model],
-                                            units, yes_no)
+                                            units, yes_no, part)
             for model, model_rows in rows.items()}
 
 
 def _segment_table_from_rows(rows: list[dict[str, object]], segments: list[Segment],
                              actual: np.ndarray, predicted: np.ndarray, units: np.ndarray,
-                             yes_no: bool) -> pd.DataFrame:
+                             yes_no: bool, part: str) -> pd.DataFrame:
     """One model's Segment table from its `rows`, the overall one then `segments`' in order:
     with its gaps and ranks, in `segment_table_of`'s order."""
     table = pd.DataFrame(rows)
     table["periods"] = table["periods"].astype("Int64")
-    _add_gaps_and_ranks(table, units, actual, predicted, segments, yes_no)
+    _add_gaps_and_ranks(table, units, actual, predicted, segments, yes_no, part)
     # The overall row (0), the ranked Segments (1), those under the floors (2), those found by
     # clustering (3): no unranked row sits among the ranked ones.
     table["order"] = 1 + (~table["ranked"]).astype(int) + (table["kind"] == "cluster")
@@ -948,10 +957,20 @@ def _error_measures_by_model_of(actual: np.ndarray, predictions: Mapping[str, np
                                 ) -> dict[tuple[str, str], tuple[float, float, float]]:
     """`error_measures_of`'s measures of a Segment's rows for each model of `predictions`, by
     model and measure, each model's the same as its own call's: every model's statistics are
-    read from each batch of the one seeded set of Unit resamples, drawn once."""
+    read from each batch of the one seeded set of Unit resamples, drawn once. A yes/no Target
+    also gets `LARGE_MISS_EXCESS`, the share of large misses less the share its
+    chances expect."""
     statistics = _error_statistics_by_model_of(actual, predictions, units,
                                                overall_p90s=overall_p90s, yes_no=yes_no,
                                                weights=None)
+    unit_codes = unit_codes_of(units)
+    unit_rows = np.bincount(unit_codes)
+    excess_by_unit = {}
+    if yes_no:
+        excess_by_unit = {
+            model: np.bincount(unit_codes, weights=_large_miss_excess_of(
+                actual, predicted, overall_p90s[model]))
+            for model, predicted in predictions.items()}
 
     def statistics_of_every_model(unit_counts: np.ndarray
                                   ) -> dict[tuple[str, str], np.ndarray]:
@@ -959,6 +978,9 @@ def _error_measures_by_model_of(actual: np.ndarray, predictions: Mapping[str, np
         for model, measured in statistics(unit_counts).items():
             by_model_and_measure.update({(model, name): values
                                          for name, values in measured.items()})
+            if yes_no:
+                by_model_and_measure[model, LARGE_MISS_EXCESS] = (
+                    unit_counts @ excess_by_unit[model] / (unit_counts @ unit_rows))
         return by_model_and_measure
 
     return estimates_with_unit_intervals_of(statistics_of_every_model, units, seed, level)
@@ -969,7 +991,7 @@ def _is_rankable(segment: Segment, unit_count: int) -> bool:
     the floors."""
     if segment.kind in ("overall", "cluster"):
         return False
-    return len(segment.rows) >= FLOOR_ROWS and unit_count >= FLOOR_UNITS
+    return _at_floors(len(segment.rows), unit_count)
 
 
 def _note_of(segment: Segment, unit_count: int, part: str) -> str:
@@ -1021,53 +1043,93 @@ def floors_missed_text(rows: int, units: int, *, part: str = "Validation") -> st
 
 
 def _add_gaps_and_ranks(table: pd.DataFrame, units: np.ndarray, actual: np.ndarray,
-                        predicted: np.ndarray, segments: list[Segment], yes_no: bool) -> None:
-    """Add each row's `gap`, `p_value`, `bh_adjusted_p_value` and `worst_looking` to the
-    unsorted `table`, whose first row is the overall one and whose others are `segments` in
-    order."""
+                        predicted: np.ndarray, segments: list[Segment], yes_no: bool,
+                        part: str) -> None:
+    """Add each row's `gap`, `p_value`, `bh_adjusted_p_value`, `groups_counted` and
+    `worst_looking` to the unsorted `table`, whose first row is the overall one and whose
+    others are `segments` in order."""
     if yes_no:
         table["gap"] = table["auc"].iloc[0] - table["auc"]
     else:
         table["gap"] = table["p90_error"] - table["p90_error"].iloc[0]
-    is_large_miss = large_misses_of(actual, predicted)
-    overall_share = float(is_large_miss.mean())
+    if yes_no:
+        tested_misses = _large_miss_excess_of(actual, predicted,
+                                              p90_miss_of(actual - predicted))
+    else:
+        tested_misses = large_misses_of(actual, predicted)
+    share_to_beat = _share_to_beat(float(tested_misses.mean()), yes_no)
     table["p_value"] = math.nan
     for position, segment in enumerate(segments, start=1):
         if table.at[position, "ranked"]:
             positions = segment.positions
             table.at[position, "p_value"] = _large_miss_p_value(
-                is_large_miss[positions], units[positions], overall_share)
+                tested_misses[positions], units[positions], share_to_beat)
     ranked = table["ranked"].to_numpy()
     tested = ranked & table["p_value"].notna().to_numpy()
     table["bh_adjusted_p_value"] = math.nan
+    # A group the scan looked at and didn't keep counts as one more test that found nothing.
+    tested_p_values = table.loc[tested, "p_value"].tolist()
+    p_values = tested_p_values + [1.0] * _unkept_group_count(segments, part)
     table.loc[tested, "bh_adjusted_p_value"] = benjamini_hochberg_adjusted(
-        table.loc[tested, "p_value"].tolist())
+        p_values)[:len(tested_p_values)]
+    table["groups_counted"] = pd.Series(pd.NA, index=table.index, dtype="Int64")
+    table.loc[tested, "groups_counted"] = len(p_values)
     table["worst_looking"] = False
     ranked_gaps = table.loc[ranked, "gap"].dropna()
     if not ranked_gaps.empty:
         table.at[ranked_gaps.idxmax(), "worst_looking"] = True
 
 
-def _large_miss_p_value(is_large_miss: np.ndarray, units: np.ndarray,
-                        overall_share: float) -> float:
-    """The one-sided p-value for a Segment's share of large misses above `overall_share`, from
-    a z statistic whose standard error treats each Unit's rows as moving together (the
-    cluster-robust variance of a share, Cameron and Miller 2015). Where every Unit's share is
-    the same there is no spread to test against: 1 at or below the overall share, else NaN."""
+def _unkept_group_count(segments: list[Segment], part: str) -> int:
+    """How many groups the scan looked at on the Validation part beyond those it kept: 0 on
+    another part, which it never searched."""
+    if part != "Validation":
+        return 0
+    scanned = [segment.searched for segment in segments if segment.kind == "scan"]
+    return max(scanned, default=0) - len(scanned)
+
+
+def _large_miss_excess_of(actual: np.ndarray, predicted: np.ndarray,
+                          cut_off: float) -> np.ndarray:
+    """Whether each row of a yes/no Target is missed by more than `cut_off`, 1 or 0, less how
+    likely that was were its `predicted` chance of a yes the true one: a yes misses by 1 less
+    the chance, and a no by the chance. A chance near a half is missed by more than one near 0
+    or 1 however right it is, so the misses alone don't say that a chance is wrong."""
+    expected = (predicted * (1 - predicted > cut_off)
+                + (1 - predicted) * (predicted > cut_off))
+    return _missed_by_more_than(cut_off, actual, predicted) - expected
+
+
+def _share_to_beat(overall: float, yes_no: bool) -> float:
+    """What a Segment's share of large misses is tested against: the `overall` share, or for a
+    yes/no Target the overall `LARGE_MISS_EXCESS` where it is above 0. Below 0 the chances
+    expect more large misses than there are, and a Segment with just what they expect isn't
+    worse."""
+    return max(overall, 0.0) if yes_no else overall
+
+
+def _large_miss_p_value(tested_misses: np.ndarray, units: np.ndarray,
+                        share_to_beat: float) -> float:
+    """The one-sided p-value for a Segment's share of large misses above `share_to_beat`, from
+    each of its rows' `tested_misses`: whether it is a large miss, or for a yes/no Target that
+    less how likely the row's own chance makes one. It comes from a z statistic whose standard
+    error treats each Unit's rows as moving together (the cluster-robust variance of a share,
+    Cameron and Miller 2015). Where every Unit's share is the same there is no spread to test
+    against: 1 at or below the overall share, else NaN."""
     unit_codes = unit_codes_of(units)
-    misses_by_unit = np.bincount(unit_codes, weights=is_large_miss)
+    misses_by_unit = np.bincount(unit_codes, weights=tested_misses)
     rows_by_unit = np.bincount(unit_codes)
-    share = float(is_large_miss.mean())
+    share = float(tested_misses.mean())
     unit_count = len(rows_by_unit)
     variance = (unit_count / (unit_count - 1)
                 * np.sum((misses_by_unit - share * rows_by_unit) ** 2)
-                / len(is_large_miss) ** 2)
-    if variance == 0 and share <= overall_share:
+                / len(tested_misses) ** 2)
+    if variance == 0 and share <= share_to_beat:
         return 1.0
     if variance == 0:
         # Every Unit misses alike, above the overall share: no spread for the test to read.
         return math.nan
-    return float(stats.norm.sf((share - overall_share) / math.sqrt(variance)))
+    return float(stats.norm.sf((share - share_to_beat) / math.sqrt(variance)))
 
 
 def segment_tests_of(table: pd.DataFrame, table_id: str, target: str, model: str,
@@ -1075,14 +1137,18 @@ def segment_tests_of(table: pd.DataFrame, table_id: str, target: str, model: str
     """Record one model's tests of large misses, with a claim for each tested found Segment."""
     result = StepResult()
     ranked = table.loc[table["ranked"]]
-    overall_share = table.loc[table["kind"] == "overall", "large_miss_share"].iloc[0]
+    yes_no = LARGE_MISS_EXCESS in table
+    measure = LARGE_MISS_EXCESS if yes_no else "large_miss_share"
+    share_to_beat = _share_to_beat(
+        table.loc[table["kind"] == "overall", measure].iloc[0], yes_no)
+    beyond_chances = ", less the share its own chances expect" if yes_no else ""
     for row in ranked.to_dict("records"):
         segment = row["segment"]
         ledger_note = f"{segment}. {FIXED_SHARE}"
         n = int(row["rows"])
-        estimate = 100 * (row["large_miss_share"] - overall_share)
-        interval = (100 * (row["large_miss_share_low"] - overall_share),
-                    100 * (row["large_miss_share_high"] - overall_share))
+        estimate = 100 * (row[measure] - share_to_beat)
+        interval = (100 * (row[f"{measure}_low"] - share_to_beat),
+                    100 * (row[f"{measure}_high"] - share_to_beat))
         p_value = json_number_of(row["p_value"])
         found = p_value is not None and row["kind"] in ("tree", "scan")
         result.ledger_entries.append(LedgerEntry(
@@ -1093,8 +1159,9 @@ def segment_tests_of(table: pd.DataFrame, table_id: str, target: str, model: str
             artifact_id=table_id, note=ledger_note))
         if found:
             result.claims.append(Claim(
-                text=f"On the {part} part, {model}'s share of large misses in {segment}, "
-                     f"compared with its overall share. {FIXED_SHARE} {row['note']}",
+                text=f"On the {part} part, {model}'s share of large misses in {segment}"
+                     f"{beyond_chances}, compared with its overall share. {FIXED_SHARE} "
+                     f"{row['note']}",
                 n=n, primary=False, citations=[table_id], target=target, estimate=estimate,
                 interval=interval, effect_in_units=estimate, units="percentage points",
                 guide_entries=["segment-error-measures", "benjamini-hochberg"],
@@ -1119,7 +1186,13 @@ def winners_curse_sentence(table: pd.DataFrame) -> str:
 def large_misses_of(actual: np.ndarray, predicted: np.ndarray) -> np.ndarray:
     """Whether each Validation row is a large miss: missed by more than the 90th percentile of
     every row's miss. The scan and the tree look for where large misses gather."""
-    return np.abs(actual - predicted) > p90_miss_of(actual - predicted)
+    return _missed_by_more_than(p90_miss_of(actual - predicted), actual, predicted)
+
+
+def _missed_by_more_than(cut_off: float, actual: np.ndarray,
+                         predicted: np.ndarray) -> np.ndarray:
+    """Whether each row is missed by more than `cut_off`."""
+    return np.abs(actual - predicted) > cut_off
 
 
 def scan_segments_of(table: pd.DataFrame, columns: list[str], is_large_miss: np.ndarray,
@@ -1136,11 +1209,13 @@ def scan_segments_of(table: pd.DataFrame, columns: list[str], is_large_miss: np.
     coded = {column: _scan_codes_and_names(column, table[column]) for column in columns}
     overall_share = float(is_large_miss.mean())
     candidates = []
+    searched = 0
     shares_of = {}
     for column in columns:
         codes, names, _ = coded[column]
         cells = _cells_of(codes, len(names), is_large_miss, unit_codes)
         shares_of[column] = cells["share"].to_numpy()
+        searched += int(_at_floors(cells["rows"], cells["units"]).sum())
         candidates += _candidates_of(cells, [column], overall_share)
     for first, second in itertools.combinations(columns, 2):
         # A pair of values as one code, first * (the second's count) + second, counted only
@@ -1151,12 +1226,13 @@ def scan_segments_of(table: pd.DataFrame, columns: list[str], is_large_miss: np.
         pairs_present, codes = np.unique(pair_codes, return_inverse=True)
         cells = _cells_of(codes, len(pairs_present), is_large_miss, unit_codes)
         cells.index = pairs_present
+        searched += int(_at_floors(cells["rows"], cells["units"]).sum())
         first_values, second_values = np.divmod(pairs_present, second_count)
         above_both = ((cells["share"].to_numpy() > shares_of[first][first_values])
                       & (cells["share"].to_numpy() > shares_of[second][second_values]))
         candidates += _candidates_of(cells[above_both], [first, second], overall_share)
     candidates.sort(key=lambda candidate: candidate[0], reverse=True)
-    return [_scan_segment_of(coded, scan_columns, cell)
+    return [replace(_scan_segment_of(coded, scan_columns, cell), searched=searched)
             for _, scan_columns, cell in candidates[:SCAN_TOP]]
 
 
@@ -1204,11 +1280,16 @@ def _cells_of(codes: np.ndarray, cell_count: int, is_large_miss: np.ndarray,
     return pd.DataFrame({"rows": rows, "units": units, "share": share})
 
 
+def _at_floors(rows: int | pd.Series, units: int | pd.Series) -> bool | pd.Series:
+    """Whether a group holds enough rows and Units to be scored, or each of several groups."""
+    return (rows >= FLOOR_ROWS) & (units >= FLOOR_UNITS)
+
+
 def _candidates_of(cells: pd.DataFrame, columns: list[str],
                    overall_share: float) -> list[tuple[float, list[str], int]]:
     """Each cell at the floors with a share of large misses above `overall_share`, as its
     score, its columns and its code."""
-    kept = cells[(cells["rows"] >= FLOOR_ROWS) & (cells["units"] >= FLOOR_UNITS)
+    kept = cells[_at_floors(cells["rows"], cells["units"])
                  & (cells["share"] > overall_share)]
     scores = np.sqrt(kept["rows"]) * (kept["share"] - overall_share)
     return [(float(score), columns, int(cell)) for cell, score in scores.items()]

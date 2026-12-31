@@ -3253,59 +3253,87 @@ class FeatureValidation:
     actual: np.ndarray
     units: np.ndarray
     weights: np.ndarray | None
-    plain: Callable[[np.ndarray], dict[str, np.ndarray]]
+    plain: Callable[[np.ndarray], np.ndarray]
     point: np.ndarray
 
 
+def _feature_keys_of(actual: np.ndarray, predicted: np.ndarray, units: np.ndarray,
+                     target_type: str, weights: np.ndarray | None
+                     ) -> Callable[[np.ndarray], np.ndarray]:
+    """A feature check's smaller-is-better keys of one fit for a batch of Unit draws. A number
+    Target's is the mean absolute error, not the leaderboards' median one: a median reads only
+    the misses near the middle, and misses most curves that a paired mean finds. Other
+    Targets take the leaderboards' keys (`ranking_keys_of`)."""
+    if target_type not in NUMBER_TYPES:
+        statistics = prediction_ranking_of(actual, predicted, units, target_type, weights)
+
+        def leaderboard_keys_of(draws: np.ndarray) -> np.ndarray:
+            keys = ranking_keys_of(statistics(draws), target_type)
+            # Several classes have the log loss alone: their second key is always 0.
+            return keys if target_type == "boolean" else keys[:, :1]
+
+        return leaderboard_keys_of
+    unit_codes = unit_codes_of(units)
+    row_weights = np.ones(len(actual)) if weights is None else weights
+    unit_misses = np.bincount(unit_codes, weights=np.abs(actual - predicted) * row_weights)
+    unit_weights = np.bincount(unit_codes, weights=row_weights)
+
+    def keys_of(draws: np.ndarray) -> np.ndarray:
+        return (draws @ unit_misses / (draws @ unit_weights))[:, None]
+
+    return keys_of
+
+
 def feature_validation_of(original: ModelRows, model: str, units: np.ndarray
-                          ) -> FeatureValidation | None:
-    """Fit the unbinned model once, and keep its ranking on the Validation rows."""
+                          ) -> FeatureValidation:
+    """Fit the unbinned model once, and keep its ranking on the Validation rows. Refused, with
+    the reason, where there are none or the fit fails."""
     positions = np.flatnonzero(original.part == VALIDATION)
     if not len(positions):
-        return None
+        refuse("No Validation row can be scored.")
     row = model_row(model)
-    plain_fit, _ = fit_with_warnings(row, original, "full",
-                                     purpose=fit_numbers.FEATURE_CHECK)
+    plain_fit, messages = fit_with_warnings(row, original, "full",
+                                            purpose=fit_numbers.FEATURE_CHECK)
     if plain_fit is None:
-        return None
+        refuse(" ".join(messages))
     actual = original.values[positions]
     held_units = units[positions]
     weights = None if original.weights is None else original.weights[positions]
-    plain = prediction_ranking_of(
+    plain = _feature_keys_of(
         actual, predictions_of(plain_fit, original, positions), held_units,
         original.target_type, weights)
     once = np.ones((1, len(np.unique(held_units))), dtype=np.int32)
-    point = ranking_keys_of(plain(once), original.target_type)[0]
+    point = plain(once)[0]
     return FeatureValidation(model=row, positions=positions, actual=actual, units=held_units,
                              weights=weights, plain=plain, point=point)
 
 
 def compare_feature_on_validation(
-        original: FeatureValidation, candidate: ModelRows, feature: str
-        ) -> tuple[np.ndarray, np.ndarray, tuple[float, float], tuple[float, float]] | None:
+        original: FeatureValidation, candidate: ModelRows, feature: str, *, gain_level: float
+        ) -> tuple[np.ndarray, np.ndarray, tuple[float, float], tuple[float, float]]:
     """Compare fits on the same Validation rows and whole-Unit draws, without and with the
-    `feature` that `candidate` adds, named in words.
+    `feature` that `candidate` adds, named in words. Refused, with the reason, where the fit
+    with it fails.
 
-    A smaller ranking key and a positive paired improvement favor the candidate.
+    A smaller ranking key and a positive paired improvement favor the candidate. The
+    improvement's interval is at `gain_level`, higher than the run's where many features are
+    tried: the normal one, from the spread of the improvement over the draws, since a level
+    that high would need far more draws for its percentiles.
     """
     positions = original.positions
     if not np.array_equal(positions, np.flatnonzero(candidate.part == VALIDATION)):
-        return None
-    changed_fit, _ = fit_with_warnings(original.model, candidate, "full",
-                                       purpose=fit_numbers.feature_check_of(feature))
+        refuse("The feature changes which Validation rows can be scored.")
+    changed_fit, messages = fit_with_warnings(original.model, candidate, "full",
+                                              purpose=fit_numbers.feature_check_of(feature))
     if changed_fit is None:
-        return None
-    changed = prediction_ranking_of(
+        refuse(" ".join(messages))
+    changed = _feature_keys_of(
         original.actual, predictions_of(changed_fit, candidate, positions), original.units,
         candidate.target_type, original.weights)
 
-    def keys(statistics: Callable[[np.ndarray], dict[str, np.ndarray]],
-             draws: np.ndarray) -> np.ndarray:
-        return ranking_keys_of(statistics(draws), candidate.target_type)
-
     once = np.ones((1, len(np.unique(original.units))), dtype=np.int32)
     plain_key = original.point
-    changed_key = keys(changed, once)[0]
+    changed_key = changed(once)[0]
     if candidate.target_type in NUMBER_TYPES:
         scale = float(np.max(np.abs(original.actual)))
         tolerance = MISS_ROUNDING * scale
@@ -3315,16 +3343,25 @@ def compare_feature_on_validation(
         return plain_key, changed_key, (math.nan, math.nan), (math.nan, math.nan)
 
     def measures(draws: np.ndarray) -> dict[str, np.ndarray]:
-        score = keys(changed, draws)[:, 0]
+        score = changed(draws)[:, 0]
         # A draw where every row is of one class ranks neither fit, so it has no gain.
         with np.errstate(invalid="ignore"):
-            return {"score": score, "gain": keys(original.plain, draws)[:, 0] - score}
+            return {"score": score, "gain": original.plain(draws)[:, 0] - score}
 
-    estimates = estimates_with_unit_intervals_of(measures, original.units, candidate.seed,
-                                                 candidate.level)
+    gains = []
+
+    def keep_gains(measured: dict[str, np.ndarray]) -> None:
+        gains.append(measured["gain"])
+
+    estimates = estimates_with_unit_intervals_of(
+        measures, original.units, candidate.seed, candidate.level,
+        observe=keep_gains)
     _, score_low, score_high = estimates["score"]
-    _, gain_low, gain_high = estimates["gain"]
-    return plain_key, changed_key, (score_low, score_high), (gain_low, gain_high)
+    gain = float(plain_key[0] - changed_key[0])
+    reach = math.nan
+    if gains:
+        reach = normal_reach_of(gain_level) * float(np.std(np.concatenate(gains), ddof=1))
+    return plain_key, changed_key, (score_low, score_high), (gain - reach, gain + reach)
 
 
 def _scored_columns_of(rows: ModelRows, actual: np.ndarray, predicted: np.ndarray,

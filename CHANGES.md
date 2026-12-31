@@ -126,6 +126,29 @@ comes first. The version is the one `eda_helper/version.txt` names.
   Target's Clean dataset, one of numbers or dates, the Target, the Unit key, or one the Causal graph
   leaves out.
 
+### Explore raises fewer false alarms
+
+- **Bins are proposed only where they clearly help.** In 0.6, any improvement on Validation was
+  enough, and nearly every dataset with no pattern in it had bins proposed. Now the whole interval
+  of the improvement must be above 0, as it must for a spline.
+- **Both checks allow for how many number Predictors were tried.** Each interval is wider the more
+  there are, so that luck proposes bins in at most 5% of runs on data with no pattern, and splines
+  the same. A weak curve can be missed where it wasn't before.
+- **For a number Target, they compare the mean absolute error, no longer the median one.** The
+  median misses most of the curves that the mean finds.
+- **The Proposal gives the improvement with its interval,** and a new table,
+  `table:feature-checks-<Target>`, lists every check, those that proposed nothing or couldn't run too.
+- **A number that repeats a category, as a store's size repeats the store, no longer silences
+  these checks.** The other numbers are checked without it, and a warning names it. Where nothing
+  can be checked, a warning says why.
+- **A Lead on a yes/no Target now needs chances that are wrong.** A chance near a half is missed by
+  more than one near 0 or 1 even when it is right, and that alone made Leads. The test now takes
+  off the large misses that the model's own chances expect, in the new column
+  `large_miss_excess`.
+- **A Segment's adjusted p-value counts every group the scan scored,** for every kind of Target, so
+  it can be larger than in 0.6, and a few Leads can go. The new column `groups_counted` says how
+  many it counted.
+
 ### Explore's pages say only what is so
 
 No model's fit, score, rank or pick changes: what the pages say of them does.

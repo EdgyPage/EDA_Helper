@@ -104,6 +104,7 @@ def orders(rows: int = ROWS) -> pd.DataFrame:
         "weight_kg": np.round(weight, 3).astype(str),
         "order_value": np.round(value, 2).astype(str)}, dtype=object)
     raw.loc[::43, "distance_km"] = ""
+    raw.loc[::53, "site"] = ""
     raw.loc[::31, "order_value"] = ""
     return raw
 
@@ -159,6 +160,8 @@ def explore(folder: Path) -> Run:
     def two_models_searched(content: dict[str, object]) -> None:
         narrowed_run_file(content, ["ols", "shallow_tree"])
         content["suite"]["budget"] = "2 minutes"
+        # A fill for both Targets, whatever features the checks propose.
+        content["columns"]["fills"] = {"site": "missing_level"}
 
     edit_run_file(run._folder, two_models_searched)
     return opened_run(folder, "models")

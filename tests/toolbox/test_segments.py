@@ -1274,13 +1274,26 @@ def test_unranked_segments_follow_every_ranked_one_and_clusters_come_last() -> N
     assert kinds_in_order == sorted(kinds_in_order, key=lambda pair: (pair[0], pair[1]))
 
 
-def test_a_found_segment_s_note_says_its_p_value_counts_only_the_segments_kept() -> None:
+def test_a_found_segment_s_note_says_which_groups_its_p_value_counts() -> None:
     rows = planted_rows()
     is_large_miss = large_misses(rows)
     found = segments.scan_segments_of(rows, ["site"], is_large_miss, rows["unit"].to_numpy())
     table = table_of(rows, found)
     assert (table.loc[table["ranked"], "note"] == segments.FOUND_NOTE).all()
     assert segments.found_note_of("Validation") == segments.FOUND_NOTE
+
+
+def test_the_table_says_how_many_groups_each_adjusted_p_value_counts() -> None:
+    rows = planted_rows()
+    columns = ["site", "weekday", "staff"]
+    found = segments.scan_segments_of(rows, columns, large_misses(rows),
+                                      rows["unit"].to_numpy())
+    table = table_of(rows, found)
+    tested = table["p_value"].notna()
+    # Every group the scan scored, those it didn't keep among them.
+    assert found[0].searched > len(found)
+    assert (table.loc[tested, "groups_counted"] == found[0].searched).all()
+    assert table.loc[~tested, "groups_counted"].isna().all()
 
 
 def test_a_table_scored_on_the_confirmation_part_names_that_part_in_its_notes() -> None:

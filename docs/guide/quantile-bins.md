@@ -16,8 +16,21 @@ Linear models can consider a binned Predictor. Pass an explicit `quantile_bins` 
 to `fit_features` for each candidate. For example, fit four and eight bins in separate calls.
 
 To choose a count, compare the viable candidates with the original number on the same
-Validation rows. Use the fewest bins among candidates whose scores are tied with the best
-under the Validation comparison. Keep the original number if no candidate improves on it.
+Validation rows. For a number Target, explore compares the mean absolute error, for a yes/no
+Target the AUC, and for a Target of several classes the log loss.
+
+Explore proposes bins only where the whole interval of the improvement is above 0. It tries up to
+five counts of bins on every number Predictor, and with many tries one of them looks better by
+luck. So it shares the run's error rate (5% at 95% confidence) among all of them, a Bonferroni
+correction: 10 number Predictors make 50 intervals, each is allowed 5% / 50 = 0.1%, and so each is
+at 99.9%. Among the counts that pass, those whose score's interval overlaps the best score's count
+as tied, and it uses the fewest bins of those. It keeps the original number if none passes. The
+Data packet's table "Every check of bins and splines", one for each Target, lists every check, those
+that proposed nothing or couldn't run among them.
+
+Where a number holds one value for each level of a category, as a store's size does, a linear
+model can't tell the two apart. If that stops the model, explore checks the other numbers
+without this one, and says so.
 
 ## What it assumes, and how the Toolbox checks
 
@@ -34,6 +47,9 @@ bin 2. A new value below or above the Training range goes in the first or last b
 respectively. A missing number stays missing.
 
 ## What it can't tell you
+
+Validation proposed the bins, and no later rows have tested them, so they aren't a finding yet.
+A weak curve can be missed, more so the more Predictors are tried.
 
 A bin hides differences between values in the same range. Its cut points give a useful
 partition only if the model's scores and your intended use support one.

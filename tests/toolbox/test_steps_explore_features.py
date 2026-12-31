@@ -743,6 +743,28 @@ def test_rote_quantile_bin_choice_uses_the_same_validation_and_ignores_confirmat
     assert not _rote_proposals(linear_fit, "amount", "quantile bin")
 
 
+@pytest.mark.scaling
+@pytest.mark.slow
+def test_finding_numbers_that_repeat_a_category_keeps_peak_flat_as_predictors_double() -> None:
+    """The loop over numbers and categories that runs once the unbinned model can't be fitted:
+    each pair of columns is let go before the next."""
+    rows = scaling.ROWS[0]
+    rng = np.random.default_rng(26)
+
+    def job_at(count: int) -> Callable[[], dict[str, str]]:
+        numbers = [f"number_{index}" for index in range(count)]
+        categories = [f"category_{index}" for index in range(count)]
+        columns = {name: pd.Series(rng.normal(size=rows)) for name in numbers}
+        columns |= {name: pd.Series(pd.Categorical.from_codes(
+            rng.integers(0, 8, rows), categories=list("abcdefgh"))) for name in categories}
+        types = dict.fromkeys(numbers, "numeric") | dict.fromkeys(categories, "categorical")
+        context = SimpleNamespace(profile={"types": types}, training=np.ones(rows, dtype=bool))
+        return lambda: steps_explore_features._numbers_repeating_a_category(
+            context, columns, [*numbers, *categories], numbers, {})
+
+    scaling.check_peak_flat(job_at, (2, 4))
+
+
 def test_rote_target_encoding_uses_training_levels_and_split_units(tmp_path: Path) -> None:
     rows = 416
     table = _rote_feature_rows(rows, 0)

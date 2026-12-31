@@ -16,8 +16,9 @@ The share can vary from run to run.
 Explore uses one family per Target for the main tests of Predictors outside the declared
 hypotheses and the tests of how the Target differs where a Predictor is missing. The tests
 named in the Run file's suite are separate and have raw p-values. Tests of large misses form
-one family per Segment table. For example, the large-miss tests for one Revenue model on
-Validation belong to one family. Tests of held-out Period effects form one family per search.
+one family per Segment table, which also counts every other group the scan scored. For
+example, the large-miss tests for one Revenue model on Validation belong to one family. Tests
+of held-out Period effects form one family per search.
 In effects, the estimates for a Target form a family across graphs, Nodes, exposures and
 Segments, with a separate family for estimates made on the Confirmation part.
 

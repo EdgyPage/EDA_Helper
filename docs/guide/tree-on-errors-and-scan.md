@@ -61,9 +61,9 @@ share, only orders the scan's groups; the Report doesn't show it as a finding.
 
 Whether the Segment would still look this bad on new data. The search and the scoring both use
 the Validation part, so a found Segment tends to look worse than it is, and the worst-looking
-one most of all (the winner's curse). Benjamini-Hochberg across the ranked Segments counts only
-the Segments kept, not every group the search looked at, so a found Segment's p-value is
-smaller than a fresh one would be; its row in the Report says so. Its gap scored on the
+one most of all (the winner's curse). Benjamini-Hochberg counts the ranked Segments and every
+other group the scan scored, but not the groups the tree looked at and didn't keep, so a found
+Segment's p-value can be smaller than a fresh one would be; its row in the Report says so. Its gap scored on the
 Confirmation part, which no search saw, is the fair one. Nor can the search tell you why the
 model misses there: that is for the Leads step and for people who know the work.
 

@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import itertools
 import json
+import math
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -69,6 +70,8 @@ from .wording import count_of, joined_as_list
 
 FEATURE_PROPOSAL_PREFIX = "feature:"
 FEATURE_TABLE = "table:made-features"
+# Every bins and spline check of a Target, those that proposed nothing or couldn't run too.
+FEATURE_CHECKS = "table:feature-checks"
 TOP_TERMS = "table:top-terms"
 # Each location's views and Validation's check against Training's places, then the two tables
 # its views are drawn from.
@@ -123,6 +126,12 @@ class _FeatureSources:
 
 _FEATURE_CATALOG = {item.name: item for item in features.FEATURE_CATALOG}
 _BIN_CANDIDATE_COUNTS = (2, 3, 4, 6, 8)
+_PROPOSED = "proposed"
+_NOT_PROPOSED = "not proposed"
+_NOT_RUN = "not run"
+# What the checks' table says of an independent check of each shape: a pick on Validation is
+# a nomination, and no step here tests it on rows the pick never saw.
+_UNCHECKED = "unchecked"
 
 
 def _rote_features_of(inputs: StepInputs, profile: dict[str, object], branch: Branch,
@@ -522,12 +531,13 @@ def _history_cuts(context: RoteInputs, saved: dict[str, object],
     return cuts
 
 
-def _feature_warning(context: RoteInputs, result: _RoteResult, sentence: str) -> None:
+def _feature_warning(context: RoteInputs, result: _RoteResult, sentence: str, *,
+                     title: str = "A catalog feature was left out") -> None:
     """Keep a catalog warning available in the models section of the Report."""
     result.result.artifacts.append(ArtifactData(
         id=artifact_id_of("test:feature-warning", context.profile["target"],
                           str(len(result.result.artifacts))), kind="test result",
-        title="A catalog feature was left out", caption=sentence,
+        title=title, caption=sentence,
         n=int(context.training.sum()), data={"warning": sentence}))
 
 
@@ -540,8 +550,9 @@ def _feature_proposals(inputs: StepInputs, context: RoteInputs, result: _RoteRes
     model = _explanatory_model_of(context.profile["target_type"], chosen, added)
     level = intervals.confidence_of(inputs.run_file)
     source_fills = _numeric_feature_fills(columns, context.profile, predictors, fills)
+    checks: list[dict[str, object]] = []
     comparison = _feature_comparison_of(inputs, context, result, columns, predictors, model,
-                                        level, fills)
+                                        level, fills, checks)
     for name in predictors:
         kind = types.get(name)
         if kind in MEASURE_TYPES:
@@ -556,6 +567,8 @@ def _feature_proposals(inputs: StepInputs, context: RoteInputs, result: _RoteRes
             _propose_category_features(inputs, context, result, columns, name, kind)
     for name in identifiers:
         _propose_identifier_features(inputs, context, result, columns, name)
+    if checks:
+        result.result.artifacts.append(_feature_checks_artifact(context, checks))
 
 
 def _numeric_feature_fills(columns: dict[str, pd.Series], profile: dict[str, object],
@@ -595,7 +608,7 @@ def _number_feature_options(context: RoteInputs, name: str,
         yield (feature, "More than 1% of the observed Training values are beyond the outlier "
                "fences. Add a copy clipped at the 1st and 99th Training percentiles.",
                pd.DataFrame({"lower": [bounds[0]], "upper": [bounds[1]]}), int(seen.sum()))
-    if comparison is not None and "quantile bins" in options:
+    if comparison is not None and name in comparison.numbers and "quantile bins" in options:
         yield from _validation_feature_options(context, name, comparison, fill_value)
 
 
@@ -626,14 +639,22 @@ class _FeatureScore:
     plain: tuple[float, ...]
     changed: tuple[float, ...]
     interval: tuple[float, float]
-    improvement: tuple[float, float]
+    gain_interval: tuple[float, float]
+
+    @property
+    def gain(self) -> float:
+        """How much smaller, so better, the leading score is with the feature."""
+        return self.plain[0] - self.changed[0]
 
 
 @dataclass(frozen=True, kw_only=True)
 class _FeatureComparison:
-    """The same base model design for each optional numeric addition."""
+    """The same base model design for each optional numeric addition. `numbers` are the number
+    Predictors whose shapes are checked, and `checks` takes a row for each check."""
 
     plain: FeatureValidation
+    numbers: list[str]
+    checks: list[dict[str, object]]
     columns: dict[str, pd.Series]
     predictors: list[str]
     fills: dict[str, str]
@@ -641,121 +662,294 @@ class _FeatureComparison:
     generated: frozenset[str]
     level: float
 
+    def family_level(self, fits: int) -> float:
+        """The confidence of one gain's interval where each number Predictor has `fits` fits of
+        one kind tried: the run's 1 minus level is shared among them all (Bonferroni), so
+        the chance that any of them clears 0 by luck stays within it."""
+        tests = fits * len(self.numbers)
+        return 1 - intervals.significance_level_of(self.level) / tests
+
 
 def _feature_comparison_of(
         inputs: StepInputs, context: RoteInputs, result: _RoteResult,
         columns: dict[str, pd.Series], predictors: list[str], model: str | None,
-        level: float, fills: dict[str, str]) -> _FeatureComparison | None:
-    """Fit the unbinned explanatory model with the offered, default and named terms."""
+        level: float, fills: dict[str, str], checks: list[dict[str, object]]
+        ) -> _FeatureComparison | None:
+    """Fit the unbinned explanatory model with the offered, default and named terms.
+
+    Where it can't be fitted and a number Predictor holds one value for each level of a
+    category, that number is left out and the rest are checked. A Predictor left unchecked
+    gets its rows in `checks`, and a warning says so."""
     types = context.profile.get("feature_types", context.profile["types"])
-    if model is None or context.units is None or not any(
-            types.get(name) in MEASURE_TYPES for name in predictors):
+    numbers = [name for name in predictors if types.get(name) in MEASURE_TYPES]
+    if model is None or not numbers:
         return None
-    sets = _with_rote_features({"full": predictors}, result.features)
+    if context.units is None:
+        _leave_unchecked(context, result, checks, dict.fromkeys(
+            numbers, "Which rows share a Unit isn't known, so no gain can have an interval. "
+                     "Export this Clean dataset again in Prepare to save the Units."),
+            tried=len(numbers))
+        return None
     names = set()
     for item in result.features:
         names.update(item.names)
     generated = frozenset(names)
     settings = inputs.run_file["suite"]["settings"]
-    # The choice scores only Validation. Its design marks Confirmation as unavailable.
+    base = _with_confirmation_left_out(columns)
+
+    def comparison_without(left_out: dict[str, str]) -> _FeatureComparison:
+        kept = [name for name in predictors if name not in left_out]
+        listed = _with_rote_features({"full": kept}, result.features)["full"]
+        rows = _model_rows_from(base, context.profile, {"full": listed}, level, settings,
+                                fills, seed=SEED, generated=generated)
+        return _FeatureComparison(
+            plain=feature_validation_of(rows, model, context.units),
+            numbers=[name for name in numbers if name not in left_out], checks=checks,
+            columns=base, predictors=listed, fills=fills, settings=settings,
+            generated=generated, level=level)
+
+    try:
+        return comparison_without({})
+    except (Refused, ValueError) as failure:
+        why = str(failure)
+    repeating = _numbers_repeating_a_category(context, columns, predictors, numbers, fills)
+    if repeating and len(repeating) < len(numbers):
+        try:
+            comparison = comparison_without(repeating)
+        except (Refused, ValueError):
+            comparison = None
+        if comparison is not None:
+            _leave_unchecked(context, result, checks, {
+                name: f"On the Training rows each {category} has one value of such a number, "
+                      f"so the model can't tell the number and {category} apart. To check the "
+                      f"number, leave {category} out of the Predictors in a trial run."
+                for name, category in repeating.items()}, tried=len(comparison.numbers))
+            return comparison
+    _leave_unchecked(context, result, checks, dict.fromkeys(numbers, why), tried=len(numbers))
+    return None
+
+
+def _with_confirmation_left_out(columns: dict[str, pd.Series]) -> dict[str, pd.Series]:
+    """The columns with the Confirmation rows marked as left out too: the choice of a shape
+    scores only Validation."""
     held = columns[PART_COLUMN].eq(CONFIRMATION)
     if LEFT_OUT_COLUMN in columns:
         held |= columns[LEFT_OUT_COLUMN].isin([True])
-    base = columns | {LEFT_OUT_COLUMN: held}
-    try:
-        rows = _model_rows_from(base, context.profile, sets, level, settings, fills,
-                                seed=SEED, generated=generated)
-        plain = feature_validation_of(rows, model, context.units)
-    except (Refused, ValueError):
-        return None
-    if plain is None:
-        return None
-    return _FeatureComparison(plain=plain, columns=base, predictors=sets["full"], fills=fills,
-                              settings=settings, generated=generated, level=level)
+    return columns | {LEFT_OUT_COLUMN: held}
+
+
+def _numbers_repeating_a_category(context: RoteInputs, columns: dict[str, pd.Series],
+                                  predictors: list[str], numbers: list[str],
+                                  fills: dict[str, str]) -> dict[str, str]:
+    """Each number Predictor that holds one value for each level of a category Predictor on
+    the Training rows, as a store's size does, with that category."""
+    types = context.profile.get("feature_types", context.profile["types"])
+    categories = [name for name in predictors if types.get(name) in CATEGORY_TYPES]
+    repeating = {}
+    for number in numbers:
+        for category in categories:
+            pairs = pd.DataFrame({"level": columns[category].to_numpy()[context.training],
+                                  "value": columns[number].to_numpy()[context.training]})
+            if number not in fills:
+                pairs = pairs.dropna(subset="value")
+            levels = pairs["level"].nunique(dropna=False)
+            if levels < len(pairs) and len(pairs.drop_duplicates()) == levels:
+                repeating[number] = category
+                break
+    return repeating
+
+
+def _leave_unchecked(context: RoteInputs, result: _RoteResult, checks: list[dict[str, object]],
+                     reasons: dict[str, str], *, tried: int) -> None:
+    """Record that no shape of these number Predictors was checked, each with its reason, and
+    warn once for each reason."""
+    names_by_reason: dict[str, list[str]] = {}
+    for name, reason in reasons.items():
+        names_by_reason.setdefault(reason, []).append(name)
+        for kind in ("quantile bins", "splines"):
+            checks.append({"predictor": name, "feature": kind, "Predictors tried": tried,
+                           "outcome": _NOT_RUN, "reason": reason})
+    for reason, names in names_by_reason.items():
+        _feature_warning(context, result, "Whether quantile bins or a spline would help wasn't "
+                         f"checked for {joined_as_list(names)}. {reason}",
+                         title="Bins and splines weren't checked")
+
+
+def _feature_checks_artifact(context: RoteInputs, checks: list[dict[str, object]]
+                             ) -> ArtifactData:
+    """Every bins and spline check of the Target in one table, whatever came of it."""
+    target = context.profile["target"]
+    table = pd.DataFrame(checks, columns=[
+        "predictor", "feature", "bins", "rows", "Units", "unbinned score", "candidate score",
+        "gain", "gain low", "gain high", "level", "Predictors tried", "outcome", "reason"])
+    for name in ("bins", "rows", "Units"):
+        table[name] = table[name].astype("Int64")
+    table["independent check"] = _UNCHECKED
+    return ArtifactData(
+        id=artifact_id_of(FEATURE_CHECKS, target), kind="table",
+        title=f"Every check of bins and splines for {target}",
+        caption="Each row adds one shape of a number Predictor to the same model and scores "
+                "both fits on the same Validation rows. "
+                f"{_feature_score_rule(context.profile['target_type'])} The gain is the "
+                "unbinned score less the candidate's. Its interval resamples whole Units, at "
+                "the level given, which rises with the Predictors tried. A gain of 0 or less "
+                "has no interval. A shape is proposed only where the whole interval is above "
+                "0. Where several numbers of bins pass, those whose score's interval overlaps "
+                "the best score's count as tied, and the fewest bins win the tie. The "
+                "independent check is \"unchecked\" because no shape was tested again on data "
+                "that the choice never saw.",
+        n=int(context.training.sum()), data=table)
+
+
+def _check_shape(context: RoteInputs, name: str, comparison: _FeatureComparison, kind: str,
+                 count: int | None, fill_value: float | None, gain_level: float
+                 ) -> _FeatureScore | None:
+    """Score one shape of a number Predictor, or record why it couldn't be."""
+    candidate = _fitted_number_rote(context, name, kind, bin_count=count,
+                                    fill_value=fill_value)
+    reason = ("Its Training values repeat too often, or come from too few Units, to make "
+              "this shape.")
+    if candidate is not None:
+        try:
+            return _score_numeric_feature(context, comparison, candidate, count or 0,
+                                          gain_level)
+        except (Refused, ValueError) as failure:
+            reason = str(failure)
+    comparison.checks.append({
+        "predictor": name, "feature": kind, "bins": count, "level": gain_level,
+        "Predictors tried": len(comparison.numbers), "outcome": _NOT_RUN, "reason": reason})
+    return None
+
+
+def _record_scored(comparison: _FeatureComparison, name: str, scores: list[_FeatureScore],
+                   chosen: _FeatureScore | None, gain_level: float) -> None:
+    """Record each scored shape of a number Predictor, and whether it was `chosen`."""
+    units = len(np.unique(comparison.plain.units))
+    for item in scores:
+        low, high = item.gain_interval
+        outcome, reason = _NOT_PROPOSED, "The gain's interval isn't wholly above 0."
+        if item is chosen:
+            outcome, reason = _PROPOSED, ""
+        elif item.changed >= item.plain:
+            reason = "The model scored no better with it."
+        elif not math.isfinite(low):
+            reason = ("The gain has no interval: some resamples of the Units hold rows of one "
+                      "class only, which can't be scored.")
+            if units < 2:
+                reason = "The gain has no interval: one Unit can't be resampled."
+        elif low > 0:
+            reason = ("Its gain passed too, but of the numbers of bins tied with the best, the "
+                      "fewest were chosen.")
+        comparison.checks.append({
+            "predictor": name, "feature": item.feature.kind, "bins": item.count or None,
+            "rows": len(comparison.plain.positions),
+            "Units": units,
+            "unbinned score": item.plain[0], "candidate score": item.changed[0],
+            "gain": item.gain, "gain low": low, "gain high": high, "level": gain_level,
+            "Predictors tried": len(comparison.numbers), "outcome": outcome, "reason": reason})
+
+
+def _gain_sentence(target_type: str, comparison: _FeatureComparison, score: _FeatureScore,
+                   fits: int = 1) -> str:
+    """A chosen shape's gain, with its interval and what the interval allows for: `fits` fits
+    for each number Predictor."""
+    low, high = (number_text(end) for end in score.gain_interval)
+    share = percent_text(intervals.significance_level_of(comparison.level), whole_bare=True)
+    moved = "The log loss fell"
+    if target_type in NUMBER_TYPES:
+        moved = "The mean absolute error fell"
+    elif target_type == "boolean":
+        moved = "The AUC rose"
+    each = f", with {number_text(fits)} numbers of bins tried for each" if fits > 1 else ""
+    return (f"{moved} by {number_text(score.gain)} "
+            f"({intervals.level_text(comparison.family_level(fits))} interval {low} to {high}, "
+            "resampling whole Units). "
+            f"{count_of(len(comparison.numbers), 'Predictor')} had this check{each}, and the "
+            "interval is widened so that the chance of any false find among them stays within "
+            f"{share}.")
 
 
 def _validation_feature_options(context: RoteInputs, name: str, comparison: _FeatureComparison,
                                 fill_value: float | None
                                 ) -> Iterator[tuple[RoteFeature, str, pd.DataFrame, int]]:
-    """Find a supported bin count and a spline that improve on the unbinned design."""
+    """Find a supported bin count and a spline whose gain on the unbinned design has its whole
+    interval above 0, at a level that counts every fit tried."""
     target = context.profile["target"]
     model = comparison.plain.model.name
     validation_n = len(comparison.plain.positions)
+    target_type = context.profile["target_type"]
+    score_rule = _feature_score_rule(target_type)
+    gain_level = comparison.family_level(len(_BIN_CANDIDATE_COUNTS))
     scored = []
     for count in _BIN_CANDIDATE_COUNTS:
-        candidate = _fitted_number_rote(context, name, "quantile bins", bin_count=count,
-                                        fill_value=fill_value)
-        score = _score_numeric_feature(context, comparison, candidate, count)
+        score = _check_shape(context, name, comparison, "quantile bins", count, fill_value,
+                             gain_level)
         if score is not None:
             scored.append(score)
     best = _fewest_bins(scored)
+    _record_scored(comparison, name, scored, best, gain_level)
     if best is not None:
-        table = _feature_scores_table(model, target, scored)
         floor = context.profile.get("minimum_bin_units", 1)
         support = count_of(floor, "Training Unit")
-        score_rule = _feature_score_rule(context.profile["target_type"])
+        gain = _gain_sentence(target_type, comparison, best, len(_BIN_CANDIDATE_COUNTS))
         yield (best.feature, f"Adding {best.count} bins beside the original Predictor "
                "improved on the unbinned fit when both were scored on the same Validation "
-               "rows. "
-               f"{score_rule} The fewest bins win among improvements whose score interval "
-               "overlaps the best score's interval. The intervals resample whole Validation "
-               f"Units. Each bin has at least {support}.",
-               table, validation_n)
-    splines = _fitted_number_rote(context, name, "splines", fill_value=fill_value)
-    score = _score_numeric_feature(context, comparison, splines, 0)
+               f"rows. {gain} {score_rule} Of the numbers of bins whose gain has its whole "
+               "interval above 0, those whose score's interval overlaps the best score's "
+               "count as tied, and the fewest bins win the tie. Each bin has at least "
+               f"{support}.",
+               _feature_scores_table(model, target, scored), validation_n)
+    gain_level = comparison.family_level(1)
+    score = _check_shape(context, name, comparison, "splines", None, fill_value, gain_level)
     if score is None:
         return
-    gain = score.plain[0] - score.changed[0]
     options = features.proposed_number_features(
-        context.columns[name].to_numpy(), context.training, linearity_gain=gain,
-        linearity_interval=score.improvement)
-    if "splines" in options:
+        context.columns[name].to_numpy(), context.training, linearity_gain=score.gain,
+        linearity_interval=score.gain_interval)
+    chosen = score if "splines" in options else None
+    _record_scored(comparison, name, [score], chosen, gain_level)
+    if chosen is not None:
         yield (score.feature, "Adding a four-knot spline beside the straight term improved "
                "the score on the same Validation rows. "
-               f"{_feature_score_rule(context.profile['target_type'])} "
-               "Its paired improvement interval from resampling whole Units is above zero.",
+               f"{_gain_sentence(target_type, comparison, score)} {score_rule}",
                _feature_scores_table(model, target, [score]), validation_n)
 
 
 def _feature_score_rule(target_type: str) -> str:
     """Explain how to read the smaller-is-better scores in the comparison table."""
     if target_type in NUMBER_TYPES:
-        return ("The table compares median absolute error, then 90th-percentile absolute "
-                "error. Lower is better. Differences at rounding precision count as ties.")
+        return ("The table compares mean absolute error. Lower is better. Differences at "
+                "rounding precision count as ties.")
     if target_type == "boolean":
-        return ("The table compares negative AUC, then absolute calibration error. "
-                "Lower is better for both table values.")
+        return ("The table shows the AUC with a minus sign, then the absolute calibration "
+                "error, so lower is better for both.")
     return "The table compares log loss. Lower is better."
 
 
 def _score_numeric_feature(context: RoteInputs, design: _FeatureComparison,
-                           candidate: RoteFeature | None, count: int
-                           ) -> _FeatureScore | None:
-    """Compare one feature and release its design before the next candidate is made."""
-    if candidate is None:
-        return None
+                           candidate: RoteFeature, count: int, gain_level: float
+                           ) -> _FeatureScore:
+    """Compare one feature and release its design before the next candidate is made. Refused,
+    with the reason, where it can't be scored."""
     values = replay_rote_feature(context, candidate)
-    try:
-        unpooled = frozenset(values) if candidate.kind == "quantile bins" else frozenset()
-        sets = {"full": [*design.predictors, *values]}
-        rows = _model_rows_from(design.columns | values, context.profile, sets,
-                                design.level, design.settings, design.fills, seed=SEED,
-                                generated=design.generated.union(values), unpooled=unpooled)
-        made = f"{number_text(count)} {candidate.kind}" if count else candidate.kind
-        comparison = compare_feature_on_validation(
-            design.plain, rows, f"{made} of {joined_as_list(candidate.sources)}")
-    except (Refused, ValueError):
-        return None
-    if comparison is None:
-        return None
-    plain, changed, interval, improvement = comparison
+    unpooled = frozenset(values) if candidate.kind == "quantile bins" else frozenset()
+    sets = {"full": [*design.predictors, *values]}
+    rows = _model_rows_from(design.columns | values, context.profile, sets,
+                            design.level, design.settings, design.fills, seed=SEED,
+                            generated=design.generated.union(values), unpooled=unpooled)
+    made = f"{number_text(count)} {candidate.kind}" if count else candidate.kind
+    plain, changed, interval, gain_interval = compare_feature_on_validation(
+        design.plain, rows, f"{made} of {joined_as_list(candidate.sources)}",
+        gain_level=gain_level)
     return _FeatureScore(feature=candidate, count=count, plain=tuple(plain),
-                         changed=tuple(changed), interval=interval, improvement=improvement)
+                         changed=tuple(changed), interval=interval,
+                         gain_interval=gain_interval)
 
 
 def _fewest_bins(scores: list[_FeatureScore]) -> _FeatureScore | None:
-    """Keep the fewest improved bins whose leading score interval overlaps the best."""
-    improved = [item for item in scores if item.changed < item.plain]
+    """Keep the fewest bins whose gain has its whole interval above 0 and whose leading score
+    interval overlaps the best's."""
+    improved = [item for item in scores if item.gain_interval[0] > 0]
     if not improved:
         return None
     best = min(improved, key=lambda item: item.changed)
@@ -766,14 +960,18 @@ def _fewest_bins(scores: list[_FeatureScore]) -> _FeatureScore | None:
 
 def _feature_scores_table(model: str, target: str, scores: list[_FeatureScore]) -> pd.DataFrame:
     """Keep each candidate's ranking and paired tie evidence with the Proposal."""
-    return pd.DataFrame([
+    table = pd.DataFrame([
         {"model": model, "target": target, "feature": item.feature.kind, "bins": item.count,
-         "unbinned score": item.plain[0], "unbinned tie breaker": item.plain[1],
-         "candidate score": item.changed[0], "candidate tie breaker": item.changed[1],
+         "unbinned score": item.plain[0], "candidate score": item.changed[0],
          "candidate low": item.interval[0], "candidate high": item.interval[1],
-         "improvement low": item.improvement[0], "improvement high": item.improvement[1],
+         "gain low": item.gain_interval[0], "gain high": item.gain_interval[1],
          "settings": json.dumps(item.feature.parameters)}
         for item in scores])
+    # A yes/no Target alone has a second key, which orders fits whose scores tie.
+    if all(len(item.plain) > 1 for item in scores):
+        table["unbinned tie breaker"] = [item.plain[1] for item in scores]
+        table["candidate tie breaker"] = [item.changed[1] for item in scores]
+    return table
 
 
 def _propose_group_features(inputs: StepInputs, context: RoteInputs, result: _RoteResult,

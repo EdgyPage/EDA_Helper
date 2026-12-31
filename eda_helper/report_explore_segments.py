@@ -233,7 +233,8 @@ def _segment_comparisons_html(tables: list[tuple[str, str]],
     context = ("<p>For each model, the overall share of large misses uses all rows on this "
                "part, including the Segment. The test asks whether the Segment's share "
                "is higher. The estimate and interval show the Segment share minus the "
-               "overall share. "
+               "overall share. For a yes/no Target, the share that the model's own chances "
+               "expect is first taken off each of those two shares. "
                f"{FIXED_SHARE} {found_note_of(part)} {guides}</p>")
     return page.collapsed(f"Tests of found Segments on the {part} part",
                           context + "".join(groups))
