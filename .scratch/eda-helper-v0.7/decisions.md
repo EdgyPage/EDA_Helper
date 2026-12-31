@@ -664,3 +664,13 @@ To be measured in [57](issues/57-has-the-work-been-done.md). By the maintainer:
 - **With the cache:** a Segment whose profile is like a searched one's starts from that one's steps, fitted again on its own rows, and then has the same test. If nothing is left, its search is over in one pass. If something is, it goes on from there. Likeness chooses the start, and the Segment's own rows say when to stop.
 - **What one step can't see,** two together may show. So a step turned down isn't forgotten: the best few are tried again after each step taken, and in pairs.
 - **Size of the fault, in 46:** 65 of 319 failures were offered and not picked, or picked and pruned: 13% of the points lost. Never proposed was 57%.
+
+## D73 - The search is held until its pieces are right
+
+The user, 2026-12-30: "Something is fundamentally off about our combinatorial search strategy if we don't have near perfect signal recovery on a grid search." Then: "guided search through wrong decision boundaries and incomplete effect placement machinery won't help us. We know the answer key, so anything less than 95%+ signal recovery (bounded by noise) is immediiately diagnosiable as a fault of our design." And: "halt progress through the tickets if we need to wait for fable to finish ... don't overbuild if the only tickets left depend on its decisions."
+
+- **The naive grid was not every combination,** though D34 asks for that and it was called so. It tries one ratio, picked early by plain lines, one curve or break a part, no product, sum or chain, and two splits. So "matches the grid" in 41 and 46 says less than it seemed.
+- **The bar on made tables:** at least 95% of what the fitted true form catches on the same rows. Each table under it gets a cause: menu, path, choice, fit, or noise.
+- **A research session** (branch `claude/research-v07-dp-search-c589e7`) analyses a grid that holds every combination, tests each piece alone, then builds a guided search and hands back tickets or code.
+- **Held until it reports and the user has decided:** 07, 08, 09, 10, 14 and 15, with 54, 55 and 57, and what waits for them.
+- **Goes on:** 06, 13 and 31, already being built, and 53's checks. Then 26 and 45, which don't read the search's design. 34 waits, so that the research has the machine.
