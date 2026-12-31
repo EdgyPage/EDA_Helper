@@ -618,3 +618,23 @@ The user, 2026-12-30: "The percent similarity is naive but useful. add cosine si
 - **Cosine of profiles** is the one that says something new. A Segment's profile is a list of numbers, one for each column and form tried: how strongly what is left unexplained follows it there, with its sign. Two Segments with no row in common can have the same profile.
 - **Alike after a transform:** one site's tipping point at 400 orders and another's at 800 are one rule, once each site's volume is divided by its own usual volume. [55](issues/55-what-one-segment-can-teach-another.md) asks whether a searched Segment can tell the search what to try first in one like it.
 - **It guides and never proves.** What is borrowed is tried first, and must still earn its place on the Segment's own rows. Only the same rows are passed over without a look, until 54 says otherwise.
+## D70 - The tree search as dynamic programming
+
+The user, 2026-12-30: "mandate segmentation or transform steps and then use a guided approach of similarities on the indexed segments to turn the recursive graph search in to a dynamic programming problem. We need to cache the order of the steps and where they are commutative to find the fruitful orderings."
+
+This makes D67's two ways the design 14 builds towards. 53's figures say what it costs in false finds and fits, and the user hears of it before 14 begins if they speak against it.
+
+- **A subproblem is a set of rows, with the effects already applied and the models allowed.** Its answer is the better of two: every effect, on all its rows; or a split, whose answer is its parts' answers added up. Each subproblem is solved once.
+- **It adds up only where a part's answer doesn't depend on how it was reached.** That holds for a part searched from nothing. A part that starts from its parent's effects depends on them, so they are in the key.
+- **Steps that commute are one entry:**
+  - Two splits: A then B leaves the same rows as B then A.
+  - Two effects of one model, fitted together: the set counts, and not the order they were found in.
+  - A column made from its own row alone, such as a ratio, and a split: the values are the same before or after.
+- **Steps that don't are kept apart:**
+  - Anything whose numbers are learned from the rows (a tipping point, a power, a usual value) and a split: it learns something else on fewer rows.
+  - Most chains on one column: a sum's log is not a sum of logs. A few are one step in disguise once a line is fitted to them: the log of a root is half the log. Each chain is written in one agreed form first, so that those meet.
+- **The order is kept too.** Each entry lists the orders that reached it and which came first. The greedy search can stop early in one order and not in another, and that is what a fruitful order means here.
+- **It is the best of what was offered, and no more.** Moves are nominated and not listed in full, so it isn't the best tree there could be.
+
+**It has been done for decision trees.** DL8.5, GOSDT and MurTree search trees this way and keep solved parts by their rows. OSDT and GOSDT have a "similar support" bound and MurTree a similarity bound: an answer for one set of rows limits what a nearly equal set can come to, so the second is skipped only where it can't win. That is D68's cut-off with a proof in place of a guess. STreeD's authors say when it holds: not where a part depends on what was done above it. Read as abstracts and search summaries so far, and not the theorems: 54 reads them first. Ours differ in having a model in each leaf and loss on Validation, so no bound carries over as it is.
+Sources: [GOSDT](https://arxiv.org/abs/2006.08690), [MurTree](https://arxiv.org/abs/2007.12652), [STreeD](https://arxiv.org/abs/2305.19706).

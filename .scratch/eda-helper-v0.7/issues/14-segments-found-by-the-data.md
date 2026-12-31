@@ -27,6 +27,8 @@ Design decisions · [D39](../decisions.md#d39---q4), [D41](../decisions.md#d41--
 - **A Segment ID and a results cache** ([D68](../decisions.md#d68---a-segment-id-a-results-cache-and-a-likeness-between-segments)), for the length of one Target's search:
   - *The ID is made from the rows,* a hash of the row positions in order, never from the rule's words. It leads to the rows, held once, and to every rule that reached them.
   - *The cache* is asked with the ID, the effects already applied (a set, so their order makes no new entry) and the kinds of model allowed. It holds the best model's number, its scores and what the search does next, and no fitted model or prediction.
+  - *Two ways at each level* ([D70](../decisions.md#d70---the-tree-search-as-dynamic-programming)): every effect on all the rows, and a split first. Each is a subproblem solved once, and its answer is the better of the two on Validation.
+  - *Steps that commute meet in one entry,* by D70's list, and each entry keeps the orders that reached it. The Run log says which order was first and which would have stopped early.
   - *Likeness:* a new Segment is set beside those already searched by the rows they share over the rows either has. Compare only with Segments near it in size. The nearest one and its likeness go in the Run log. Each searched Segment's profile ([D69](../decisions.md#d69---two-segments-can-be-alike-in-behaviour-and-not-only-in-rows)) is kept beside its ID, for 54 and 55 to read: numbers its search has worked out already, with no fit made for it.
   - *The cut-off* is one named constant, 1, so only the same rows are passed over. [54](54-when-a-segment-is-too-like-another.md) measures whether it can be lower.
 
@@ -45,7 +47,7 @@ A new module beside `segments.py`, `steps_explore_search.py`, `run_log/actions.p
 - Compare each child on its own Validation rows with the currently serving ancestor. Preserve the reason and exact evidence for opening or stopping at each depth. Test that no rejected nomination consumes Confirmation.
 - 01's tables of store kinds and weekends: how often they are found is here, and no more than 5% of tables with nothing planted are split.
 - Scripts make a flat and a nested split again. The scaling tests for the step pass.
-- Two rules that reach the same rows are searched once, and the log names both. Effects applied in another order find the same entry. The answer with the cache is the answer without it, to the last digit. Its memory at the most Segments a run made is given.
+- Two rules that reach the same rows are searched once, and the log names both. Effects applied in another order find the same entry, and so do two splits. A tipping point learned before a split and one learned after are two entries. The answer with the cache is the answer without it, to the last digit. Its memory at the most Segments a run made is given.
 
 ## Comments
 
