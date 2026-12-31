@@ -687,3 +687,15 @@ Measured in [53](issues/53-the-moves-the-search-lacks.md), 2026-12-30, and compu
 - **The rising bar** (D66) would have refused 2 of 149 kept splits, one that helped by a point and one that hurt by five. It costs little and stays.
 - **Wrong splits** in tables where every effect holds for all rows: 6 of 101 before, 1 with the moves.
 - **D60 isn't met on real data:** Codex's loop is ahead on four of seven tables, by 0.1 to 1.6%. On Codex's own tables ours is ahead by 2.8 (0.8 to 4.3), and behind on 2 of 17 plans by one table each.
+
+## D75 - Building stops until the search has its answer
+
+The user, 2026-12-31: "If the fable session doesn't have a statistically compelling, non-hand tuned answer to solving its search optimization task, pause building the remaining tickets. Watch the fable session and check in on it to know when you can resume building the tickets."
+
+- **Paused, all of them,** 26 and 45 too, though they don't read the search's design. Both were in their first phases: 26's tests were being written, 45's were written and its code had begun. Their worktrees `v07-26` and `v07-45` keep what was made, uncommitted.
+- **What the maintainer checks the answer against,** sent to the research session the same day:
+  1. *Not tuned by hand:* each constant of the search comes from a theorem, a draw on the table at hand or a measured null, or the results don't depend on it when it is halved and doubled.
+  2. *Compelling:* on seeds no version has seen, with marks and code frozen before: 46's open plans in all eight cells, paired with 53's search and the fitted truth, at 95% or more of what can be recovered or with a cause for each miss; something found in at most 5% of 600 empty tables, rows that share a Unit among them; no worse than 53's on 01's plans and the seven real tables; its cost as rows and columns double.
+  3. The maintainer computes the main figures again by separate code.
+- **On 2026-12-31 it isn't met:** version 7 catches 99.2 of 99.7 at 5,000 rows with a number and 88.3 of 99.0 at 1,200 with a yes in 50%, on one table a plan that it was tuned on. False finds aren't measured, and several constants were picked by results.
+- **Building starts again** when the checks are met and the user has seen it, or on the user's word before.

@@ -20,7 +20,7 @@ can be made again without the Toolbox, and new rows go to the model shown to ser
 - **Nothing is built until 0.6 is merged and CI passes on dev** (D01). Tickets that only measure can start sooner on the
   user's word: 53 and 34 now. Each checks its claims about the code against current `dev`, and says which commit.
 - **Held, 2026-12-30** ([D73](decisions.md#d73---the-search-is-held-until-its-pieces-are-right)): 07, 08, 09, 10, 14 and 15 don't start until the search's
-  research has reported and the user has decided. 26 and 45 may.
+  research has reported and the user has decided. Since 2026-12-31 no ticket is built, 26 and 45 too ([D75](decisions.md#d75---building-stops-until-the-search-has-its-answer)).
 - **Measured before built.** Rules and limits are written in the ticket before its main run. The research so far is small probes
   outside the Toolbox. Papers it marks as abstract or part are opened before a ticket rests on them.
 - **Learned on Training, chosen on Validation, checked once on Confirmation.** Breaks, Segments and routes included.
