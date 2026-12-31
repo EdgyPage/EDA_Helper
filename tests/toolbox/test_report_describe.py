@@ -252,7 +252,9 @@ def test_whole_population_routes_questions_and_groups_to_separate_topics(
     assert any(scope.dataset == example.clean_folder.name and scope.target is None
                for scope in plan.previews)
     overview = example.report_file.read_text(encoding="utf-8")
-    assert "whole eligible population" in shown(overview)
+    # Every row, and not Training's alone, which would be "Training rows".
+    assert re.search(r"Describe read [\d,]+ of the [\d,]+ rows, which this Report calls the "
+                     r"selected rows|Describe read all [\d,]+ rows, which", shown(overview))
     assert "includes held-out rows" in shown(overview)
     assert "fresh data" in shown(overview)
     # The strongest association's link names the table it opens (report_overview._link_words).

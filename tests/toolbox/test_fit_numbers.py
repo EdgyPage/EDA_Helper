@@ -525,3 +525,12 @@ def test_the_register_s_time_follows_its_fits(whole: Numbered) -> None:
 
     assert len(register_job(10)()) == 10
     check_time_scales(register_job, (4_000, 8_000))
+
+
+def test_a_column_whose_name_holds_braces_is_named_as_it_is() -> None:
+    # The name of a list or a feature is the person's own text, and never a pattern to fill in.
+    checked = model_cards.full_name_of("ols", "value", "feature check: 2 bins of {braces}", 21,
+                                       {})
+    assert checked == "OLS for value on 21 Predictors to check 2 bins of {braces}"
+    listed = model_cards.full_name_of("ols", "{odd}", "{odd}", 3, {})
+    assert listed == "OLS for {odd} on the {odd}"

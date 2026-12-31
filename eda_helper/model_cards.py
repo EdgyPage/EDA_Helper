@@ -175,7 +175,11 @@ def full_name_of(model: str, target: str, listed: str, predictors: int,
     isn't the default."""
     # A fit on the columns of the first few Nodes is named by them: "first 2 Nodes".
     count = count_of(predictors, "Predictor")
-    read = _READS_IN_WORDS.get(listed, f"the {listed}").format(count=count)
+    # Only the words here are a pattern: a list or a feature is named after the person's own
+    # columns, whose names can hold braces.
+    read = f"the {listed}"
+    if listed in _READS_IN_WORDS:
+        read = _READS_IN_WORDS[listed].format(count=count)
     feature = fit_numbers.checked_feature_of(listed)
     if feature is not None:
         read = f"{count} to check {feature}"
