@@ -2,7 +2,7 @@
 
 Type: task
 Status: open
-Blocked by: 09, 13, 41, 46, 53
+Blocked by: 09, 13, 41, 46, 53, 59, 60
 
 Design decisions · [D39](../decisions.md#d39---q4), [D41](../decisions.md#d41---q6)
 
@@ -24,13 +24,10 @@ Design decisions · [D39](../decisions.md#d39---q4), [D41](../decisions.md#d41--
 - Each Segment's rule is a short list of conditions in plain words, kept in the register and the Run log, with its rows and its top
   Predictors ([D31](../decisions.md#d31---everything-todays-toolbox-cant-say-gets-a-way-to-be-said)).
 - Where nothing proves itself there is one model for all rows, and the Report says what was tried.
-- **A Segment ID and a results cache** ([D68](../decisions.md#d68---a-segment-id-a-results-cache-and-a-likeness-between-segments)), for the length of one Target's search:
-  - *The ID is made from the rows,* a hash of the row positions in order, never from the rule's words. It leads to the rows, held once, and to every rule that reached them.
-  - *The cache* is asked with the ID, the effects already applied (a set, so their order makes no new entry) and the kinds of model allowed. It holds the best model's number, its scores and what the search does next, and no fitted model or prediction.
-  - *Two ways at each level* ([D70](../decisions.md#d70---the-tree-search-as-dynamic-programming)): every effect on all the rows, and a split first. Each is a subproblem solved once, and its answer is the better of the two on Validation.
-  - *Steps that commute meet in one entry,* by D70's list, and each entry keeps the orders that reached it. The Run log says which order was first and which would have stopped early.
-  - *Likeness:* a new Segment is set beside those already searched by the rows they share over the rows either has. Compare only with Segments near it in size. The nearest one and its likeness go in the Run log. Each searched Segment's profile ([D69](../decisions.md#d69---two-segments-can-be-alike-in-behaviour-and-not-only-in-rows)) is kept beside its ID, for 54 and 55 to read: numbers its search has worked out already, with no fit made for it.
-  - *The cut-off* is one named constant, 1, so only the same rows are passed over. [54](54-when-a-segment-is-too-like-another.md) measures whether it can be lower.
+- **Built from 53's search** ([D76](../decisions.md#d76---the-search-is-built-from-53s)), by section 10 of [53](53-the-moves-the-search-lacks.md#comments): one order, whichever is worth more on Training first; the set of flags as one category offered to the splits; and a split kept where its branches' models gain on Validation and either the plain lines do too or the gain is over 1.28 standard errors.
+- **A Segment has an ID,** made from its rows in every part of the Split, as a 16-byte hash and never a mask of rows. It names the Segment in the log. No cache is built on it.
+- **Depth has guards, and the Report says where one stopped something:** the fewest rows in a part, a bar that halves with each split along a path (at most 8, since a chance is read from 999 draws), and made columns of at most three steps.
+- **A part that keeps four fifths of its parent's rows starts from its parent's model alone,** if [54](54-when-a-segment-is-too-like-another.md) confirms it: 11% less computing for 0.07 points.
 
 - **From 04:** a small store is placed in a Segment only with about 8 rows or more, since at 4 rows placing looked harmful. The procedure as measured had no such
   floor, so measure it here on fresh seeds.
@@ -47,7 +44,7 @@ A new module beside `segments.py`, `steps_explore_search.py`, `run_log/actions.p
 - Compare each child on its own Validation rows with the currently serving ancestor. Preserve the reason and exact evidence for opening or stopping at each depth. Test that no rejected nomination consumes Confirmation.
 - 01's tables of store kinds and weekends: how often they are found is here, and no more than 5% of tables with nothing planted are split.
 - Scripts make a flat and a nested split again. The scaling tests for the step pass.
-- Two rules that reach the same rows are searched once, and the log names both. Effects applied in another order find the same entry, and so do two splits. A tipping point learned before a split and one learned after are two entries. The answer with the cache is the answer without it, to the last digit. Its memory at the most Segments a run made is given.
+- The confirming run of [research 06](../research/06-dynamic-programming-search.md) is passed on seeds no version has seen, with the Toolbox's own search, beside 53's.
 
 ## Comments
 
@@ -60,3 +57,4 @@ A new module beside `segments.py`, `steps_explore_search.py`, `run_log/actions.p
 - 2026-12-30, by [D66](../decisions.md#d66---each-level-reads-only-its-own-rows-and-must-prove-more): a child's rows are cut from its parent's, and the trigger's bar halves with each level: 20%, 10%, 5% and so on. This replaces step 2's 20% at every level in 41's Answer. Each stop goes in the Run log with its level, its rows, its bar and what it scored. Test that the rows of a level's branches never overlap and are all their parent's, and that a split that passes at level 1 is refused at level 3 on the same evidence.
 - 2026-12-30, by [D67](../decisions.md#d67---effects-and-splits-each-get-their-own-way-at-a-level-provisional): the order of effects and splits at a level waits on 53's three orders. Whichever is taken, keep a part's search by its rows and the effects already applied, as a set, for the length of one Target's search, and say in the Run log where a kept one was used.
 - 2026-12-30, by [D71](../decisions.md#d71---steps-that-come-to-the-same-are-never-made-twice): a made column's key is its values on a standard scale with a fixed sign, compared within a tolerance, and its name is the agreed form of [research 06](../research/06-dynamic-programming-search.md#3-steps-that-commute-on-combined-transforms). Test each rule there on made rows, equal pairs and pairs that only look equal. The Run log says how many offers met one already made.
+- 2026-12-31, by [D76](../decisions.md#d76---the-search-is-built-from-53s): the notes above on D67, D68, D69 and D70 are answered and no longer asked for: no cache, no second way, no likeness. D66 and D71 stand.

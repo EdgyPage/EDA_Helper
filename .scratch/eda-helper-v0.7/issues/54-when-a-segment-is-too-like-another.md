@@ -41,3 +41,4 @@ In 53's search, with the order of effects and splits it takes, and with "both wa
 At most two processes at Idle priority.
 
 ## Comments
+- 2026-12-31, by [D76](../decisions.md#d76---the-search-is-built-from-53s): only this is left to measure: a part that keeps four fifths of its parent's rows starts from its parent's model alone. On 135 tables it saved 11.2% of the CPU for 0.07 points (research 06, section 12). The rest is answered: no two unrelated branches come near.

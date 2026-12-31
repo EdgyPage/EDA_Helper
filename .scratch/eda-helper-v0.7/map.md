@@ -19,8 +19,7 @@ can be made again without the Toolbox, and new rows go to the model shown to ser
 
 - **Nothing is built until 0.6 is merged and CI passes on dev** (D01). Tickets that only measure can start sooner on the
   user's word: 53 and 34 now. Each checks its claims about the code against current `dev`, and says which commit.
-- **Held, 2026-12-30** ([D73](decisions.md#d73---the-search-is-held-until-its-pieces-are-right)): 07, 08, 09, 10, 14 and 15 don't start until the search's
-  research has reported and the user has decided. Since 2026-12-31 no ticket is built, 26 and 45 too ([D75](decisions.md#d75---building-stops-until-the-search-has-its-answer)).
+- **The search is built from 53's** ([D76](decisions.md#d76---the-search-is-built-from-53s)), since 2026-12-31. 14 and 15 wait for what judges a small table ([D77](decisions.md#d77---what-judges-a-small-table)), which the user chooses.
 - **Measured before built.** Rules and limits are written in the ticket before its main run. The research so far is small probes
   outside the Toolbox. Papers it marks as abstract or part are opened before a ticket rests on them.
 - **Learned on Training, chosen on Validation, checked once on Confirmation.** Breaks, Segments and routes included.
@@ -100,11 +99,11 @@ flowchart TD
 
 ## The build
 
-**56 tickets:** 22 done, four to measure, 17 to build, ten for after, three for 0.8. In this order:
+**59 tickets:** 22 done, seven to measure, 17 to build, ten for after, three for 0.8. In this order:
 
 | Work | Tickets | Purpose |
 |---|---|---|
-| Measure first, before 0.6 is done | [53](issues/53-the-moves-the-search-lacks.md), [34](issues/34-timed-upstream-forecasts.md), [54](issues/54-when-a-segment-is-too-like-another.md), [55](issues/55-what-one-segment-can-teach-another.md), [57](issues/57-has-the-work-been-done.md) | Which moves the search lacks. Whether an earlier step's forecast may join. How like a searched Segment a new one must be to be passed over, after 53, whether one can guide the search of another, and how a branch knows that its work is done. Only 53 holds anything up. |
+| Measure first, before 0.6 is done | [53](issues/53-the-moves-the-search-lacks.md), [34](issues/34-timed-upstream-forecasts.md), [54](issues/54-when-a-segment-is-too-like-another.md), [55](issues/55-what-one-segment-can-teach-another.md), [57](issues/57-has-the-work-been-done.md), [56](issues/56-running-sums-for-child-fits.md), [59](issues/59-what-judges-a-small-table.md), [60](issues/60-the-deeper-joined-columns.md) | Which moves the search lacks. Whether an earlier step's forecast may join. How like a searched Segment a new one must be to be passed over, after 53, whether one can guide the search of another, how a branch knows that its work is done, what judges a small table, and whether deeper joined columns pay. 59 and 60 hold up 14. |
 | Join and make room | [39](issues/39-join-the-finished-0.6.md), [40](issues/40-one-search-any-rows-can-run.md), [52](issues/52-every-move-has-one-shape.md) | 0.6 and this plan on one dev. Then the refactor: one search that any rows can run, and one shape for every move, with nothing changed for the user. |
 | Mend what 0.6's Reports got wrong, beside 40 | [49](issues/49-weekly-charts-say-which-weeks-they-hold.md), [50](issues/50-explore-pages-that-say-what-is-so.md) | Weekly charts across missing weeks, points never flagged, and pages that say what isn't so. No fit or choice changes. |
 | Number and record | [05](issues/05-every-tested-model-has-a-number.md), [30](issues/30-path-through-the-run-log.md), [31](issues/31-raw-statistics-in-replay.md), [45](issues/45-a-performance-log-of-every-model.md) | Every fit has a number, every branch a record, every score its raw counts, and one log says how well each model did. |

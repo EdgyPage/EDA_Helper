@@ -699,3 +699,26 @@ The user, 2026-12-31: "If the fable session doesn't have a statistically compell
   3. The maintainer computes the main figures again by separate code.
 - **On 2026-12-31 it isn't met:** version 7 catches 99.2 of 99.7 at 5,000 rows with a number and 88.3 of 99.0 at 1,200 with a yes in 50%, on one table a plan that it was tuned on. False finds aren't measured, and several constants were picked by results.
 - **Building starts again** when the checks are met and the user has seen it, or on the user's word before.
+
+## D76 - The search is built from 53's
+
+The user, 2026-12-31: "Incorporate whatever the fable session did in to the ticket plan, read the code it made, and replicate the results on this branch. Push forward with the development." This ends D73's hold and D75's pause.
+
+The research session built a search from nothing against the answer key and put it to a run on tables no version had seen, with code and marks frozen first ([research 06, section 13](research/06-dynamic-programming-search.md)). The maintainer computed the main figures again.
+
+- **Its own search isn't built.** Beside 53's it is level on 46's plans (+0.8, -2.3 to +3.7, 390 tables), 8.1 points behind on 01's, and over 1% behind on five of seven real tables. It held its false finds: 7 of 600 in noise.
+- **53's search is the base** of 07, 08, 14 and 15: `53-scripts/moves.py` on `research/v07-53-moves`, by the steps in 53's section 10.
+- **From the research's search, one move is carried over if it measures well:** its joined columns ([60](issues/60-the-deeper-joined-columns.md)), which lead by 9.1 on products.
+- **Not built:** a results cache (0 of 859 branches would have used it), two ways at a level (-0.7), a likeness that lets a Segment be passed over (no bound allows it), a rule that serves the better of two searches (+0.7, not shown), and the Segment map. This ends D67's two ways, D68's cache and D70's design. Their questions were worth asking: each now has a figure.
+- **Kept from that design:** each level reads its own rows, the bar halves with each split, at most 8 in a path, and a made column is at most three steps long (D66). Steps that come to the same are made once (D71).
+- **The gate for whatever is built** is that confirming run: marks written first, seeds no version has seen, 46's plans and 01's, empty tables with rows that share a Unit, and the real tables. 14 and 15 pass it before they are done. Its code is in [research/06-search](research/06-search/).
+- **The rival without the column leaned on most** (53) goes in 15 as a second model beside the served one, named in the Report. Whether it may replace the answer waits for more draws.
+
+## D77 - What judges a small table
+
+The user, 2026-12-31: "I'll have to think about the small model issue seeing as that's where the biggest gains seem to be. Prediction accuracy seems to go up with the amount of validation rows so our mechanisms are fine but the random splits on the data are breaking our judgement mechanisms."
+
+- **The size of it:** at 1,200 rows, 107 of the 121 hard tables under the bar were ones where Validation's 360 rows couldn't tell the answer key from the model found.
+- **The first figures are the user's way** ([judges.py](research/06-search/judges.py)): with the same rows, five folds over Training and Validation tell a planted effect far more often than one Validation part, and are falsely sure less. The table is in [59](issues/59-what-judges-a-small-table.md).
+- **What that doesn't show:** there the two models were fixed beforehand. In a search Training chose the step, so its rows may judge it only if the choice is made again without them.
+- [59](issues/59-what-judges-a-small-table.md) measures it inside 53's search. **The choice stays the user's,** and 14 and 15 wait for it. Confirmation is left alone whatever is chosen.

@@ -38,3 +38,4 @@ New ones, since no plan has them: sites with one rule at different scales, at on
 At most two processes at Idle priority.
 
 ## Comments
+- 2026-12-31, by [D76](../decisions.md#d76---the-search-is-built-from-53s): put "one rule for both" first, as a made column: a value over its own Segment's usual value, offered to the all-rows search like any ratio. Test first whether two halves of one Segment can be told from two different rules at 400 rows; if not, the other uses stop.

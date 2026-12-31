@@ -37,5 +37,11 @@ select = ["E4", "E7", "E9", "F", "C901", "E501", "SIM", "C4", "RET", "PLR0911", 
 # RET503 doesn't know a refusal never returns.
 ignore = ["SIM108", "SIM300", "RET503"]
 
+[tool.ruff.lint.per-file-ignores]
+# The research's search as it was frozen and measured (0.7's D76): its confirming run holds for
+# this code, so only its line breaks were changed. It is never imported by the Toolbox.
+".scratch/eda-helper-v0.7/research/06-search/*" = [
+    "C901", "E501", "E731", "F401", "F841", "PLR0911", "PLR0912", "PLR0915", "SIM115"]
+
 [tool.ruff.lint.mccabe]
 max-complexity = 10

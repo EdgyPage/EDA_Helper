@@ -40,3 +40,4 @@ In 53's search as taken:
 At most 10,000 rows, and two processes at Idle priority.
 
 ## Comments
+- 2026-12-31, by [D76](../decisions.md#d76---the-search-is-built-from-53s): with 53's moves, "picked and pruned" and "proposed, not picked" are 93 of 215 failures. 59 comes first: most of those may be the judge's. No likeness threshold, and an effect that hasn't paid is judged with the next step at its own branch.
