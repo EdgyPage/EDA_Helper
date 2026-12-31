@@ -638,3 +638,17 @@ This makes D67's two ways the design 14 builds towards. 53's figures say what it
 
 **It has been done for decision trees.** DL8.5, GOSDT and MurTree search trees this way and keep solved parts by their rows. OSDT and GOSDT have a "similar support" bound and MurTree a similarity bound: an answer for one set of rows limits what a nearly equal set can come to, so the second is skipped only where it can't win. That is D68's cut-off with a proof in place of a guess. STreeD's authors say when it holds: not where a part depends on what was done above it. Read as abstracts and search summaries so far, and not the theorems: 54 reads them first. Ours differ in having a model in each leaf and loss on Validation, so no bound carries over as it is.
 Sources: [GOSDT](https://arxiv.org/abs/2006.08690), [MurTree](https://arxiv.org/abs/2007.12652), [STreeD](https://arxiv.org/abs/2305.19706).
+## D71 - Steps that come to the same are never made twice
+
+The user, 2026-12-30: "Our set of effects and orders of events are technically combinatorial bt there are some gains that could be made on identifying communative routes and effects and transforms"
+
+The rules are [research 06's](research/06-dynamic-programming-search.md#3-steps-that-commute-on-combined-transforms), each checked there on made rows. They save in three places, the first the most:
+
+1. **Before a column is made.** What a rule says is nothing new is never offered: a log of a product beside the two logs, a sum or difference as the last step beside its two columns, a rank of a log, a root of a square. 53 left 16 of 28's 29 ratio forms out for a reason of this kind, that a bend is fitted later whatever is chosen: the same points, and the whole list took 2.5 times the computing.
+2. **Once it is made.** Two made columns are one where their values agree, put on a standard scale with a fixed sign. That catches what the rules miss, and what is only true in this data.
+3. **Between routes.** The effects carried into a part are a set, and two splits in either order are the same rows (D70).
+
+- A break and a step that only rises come to the same if the break is kept as a floor with its place moved along.
+- What doesn't commute is kept apart: whatever learns a number from its rows, on either side of a split; and a shift inside a log, a root or a ratio.
+- **What to expect.** Over all chains of three steps it is a factor of about 5. It makes each step cheaper, and what keeps the search small is still that few are fitted.
+- The rest of research 06's recommendations wait for the user's word.
