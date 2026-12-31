@@ -37,3 +37,10 @@ Design decisions · [D38](../decisions.md#d38---q3), [D39](../decisions.md#d39--
 ## Comments
 - 2026-12-30, by [D66](../decisions.md#d66---each-level-reads-only-its-own-rows-and-must-prove-more): 12's `segments.RowIndex.rows_of` finds a nested rule from the whole dataset's columns. Give it the parent's rows to cut from, so a branch reads no row its parent doesn't have. 14 uses the same call.
 - 2026-12-30, from 12: no run asks `segments.RowIndex` yet. Hand steps the run's folder, and give each branch its rows from it. `run_plan`'s table of category searches counts every category with a Training row: leave out those under your fewest rows, and change its words where a run now makes these searches.
+- 2026-12-30, maintainer, before the tests phase, **what is ready.** `branch.Branch` holds a branch's rows, columns and models, and `steps_explore_search.search_branch` searches one. `segments.RowIndex` gives a category's rows (12), `steps_explore_model_rows.comparison_rows_of` the rows two models are both judged on, and the log's `branch_opened`, `option_chosen` with `opens`, and `set_frozen` hold the tree (30).
+  - *Fewest rows:* 400 Training rows for a category's own search, by 04, and at least 40 of the rarer outcome for a yes/no Target, by 41. A smaller one is a `branch_opened` row with `not_searched`, and the all-rows model serves it. Name both limits once, since 14 reads them too.
+  - *Rows come from the parent:* give `RowIndex.rows_of` the parent's rows to cut from (D66). Test that the children of a split never share a row, and hold none their parent lacks.
+  - *A branch needs a name of its own:* `Branch.identifier` always ends in `branch-1`, and has to count.
+  - *Memory:* one branch's columns and fits are let go before the next begins. The work computer has 1 GB.
+  - `"auto"` acts as `"off"` until 14, and says so. With `"off"`, a run is today's: the byte check is mine to run after.
+  - *Built beside this one:* 06 and 31. Keep edits in `replay_recipe.py`, `run_file.py` and `dashboard.py` small and in your own functions.

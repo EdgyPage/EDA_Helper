@@ -35,3 +35,8 @@ Design decisions · [D37](../decisions.md#d37---q2), [D41](../decisions.md#d41--
 - The beginner reader has read prepare's new pages.
 
 ## Comments
+- 2026-12-30, maintainer, before the tests phase, **what is ready.** `moves.Move` is where a kind of idea plugs into the search, each fit has a number (05), and `option_offered`, `option_refused` and `option_chosen` are the log's rows for one (30). A power that can't be fitted is an `option_refused` row with its reason, and takes no number.
+  - *In this ticket:* prepare stops proposing a transform; explore keeps 0.6's `straightened` as a move and adds the zero flag as one. The raw column always stays on offer. Ratios are 07's, shapes and breaks 09's and 10's: make no stand-in for them, and leave the order they take in one named place.
+  - *Every Training row* scores and fits a flag or a power ([D65](../decisions.md#d65---patterns-and-segments-are-looked-for-on-every-training-row)). Where today's stage reads a sample of 50,000 to choose a model's list, leave it, and say in the log's row which was read.
+  - *Built beside this one:* 13 and 31, which also touch `replay_recipe.py`, `run_file.py` and `dashboard.py`. Keep edits there small and in your own functions.
+  - On data with no zeros and no transform proposed, a run's choices are those of today: the byte check is mine to run after.
