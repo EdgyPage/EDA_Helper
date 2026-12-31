@@ -2,7 +2,7 @@
 
 Type: task
 Status: open
-Blocked by: 14, 31, 32, 51, 53
+Blocked by: 14, 31, 32, 51, 53, 58
 
 Design decisions · [D36](../decisions.md#d36---q1), [D38](../decisions.md#d38---q3), [D39](../decisions.md#d39---q4), [D40](../decisions.md#d40---q5), [D41](../decisions.md#d41---q6)
 
@@ -66,3 +66,4 @@ A new module for the router, `steps_explore_model_leaderboards.py`, `steps_explo
 - 2026-12-30, by [D62](../decisions.md#d62---how-a-branch-finds-its-own-columns): at the end the one model must beat the average by over 1 standard error on the rows Training left out, or the average stands in its place. The plain reference is a ridge on every column. Whatever is served must beat the average on Validation, or nothing is said to be found. The other bars stay as above.
 - 2026-12-30, from 30: a Target of several classes has a pick for each class, and its one set takes only the first leaderboard's. Add the other sets as more `set_frozen` rows.
 - 2026-12-31, by [D76](../decisions.md#d76---the-search-is-built-from-53s) and [D77](../decisions.md#d77---what-judges-a-small-table): the proof is 1.28 (53). The rival without the column leaned on most is kept beside the answer and named in the Report, and doesn't replace it yet. What judges is 59's. No rule serves the better of two searches.
+- 2026-12-31, by [D78](../decisions.md#d78---power-stops-the-search): a stop for want of power is built here as a toggle, by the steps [58](58-power-as-a-stop-condition.md) comes to.

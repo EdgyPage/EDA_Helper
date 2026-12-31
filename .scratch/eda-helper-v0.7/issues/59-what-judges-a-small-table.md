@@ -41,3 +41,22 @@ One Validation part judges every step of the search. On a small table, or where 
   | 5,000 | a yes in 2% | 25 | 43.3, 1.7 | 69.9, 0.0 | 70.6, 0.0 |
 
   Every judge reads the same rows. Folds gain most where rows are few or a yes is rare, and drawing them three times adds nothing. They are falsely sure less than 2 standard errors should allow, so their error is read too wide, or their bar could be lower. **What this can't say:** the effect is given and not searched for, so no fold had to choose it again. The full results are in `research/06-search/judges-out.json`.
+- 2026-12-31, **the same table at more rows,** from the research session's draft; the maintainer computed the main figures again and they match.
+
+  The user, 2026-12-31: "I think our machinery is good, but it fails by default on limited validation. Test this out by
+  creating a larger version of the same datasets ie more rows to see if we can trace out performances over (y) over row
+  counts (x) on datasets on fixed seeds at varying row lengths." Marks: `06-scripts/rows53-marks.md`, committed at
+  `e46b33e3` before the run. Results: `06-search/rows/`, with two pictures. It is written up in this report as 14.4 when
+  that section is in; until then the figures are here.
+
+  - **The trace,** 53's search as taken, 100 tables a size (46's 25 planted plans, four Targets, the same table at every
+    size): 36.1 recovered at 600 Training rows, 66.7 at 1,200, 81.1 at 2,500, 91.8 at 5,000, 95.8 at 10,000, of a possible
+    90.0 to 99.6. A default is served on 25, 11, 3, 0 and 0 of the 100.
+  - **Is it Validation?** From 1,200 Training rows and 360 of Validation: both to 10,000 and 3,000 bring +29.1 (+22.5 to
+    +36.3); Validation alone +5.8 (+2.6 to +10.2), a fifth of that; Training alone +20.5 (+14.4 to +26.8). By the marks,
+    under a quarter: limited Validation is not the cause. For a yes in 2% Validation alone brings +0.9 and Training alone
+    +45.2.
+  - **What it doesn't cover:** ticket 01's plans (begun, set aside for the power rule) and any real table.
+
+  ---
+- 2026-12-31, **folds at 5,000 rows are paused** at 58 of 108 tables, for 58's runs. On the 54 that count, folds with the step chosen again are 4.1 behind one Validation part (-12.4 to +2.2), and the median table is level. Three tables whose meter fails carry the loss. None is left out for that.

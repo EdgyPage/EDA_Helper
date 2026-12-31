@@ -722,3 +722,13 @@ The user, 2026-12-31: "I'll have to think about the small model issue seeing as 
 - **The first figures are the user's way** ([judges.py](research/06-search/judges.py)): with the same rows, five folds over Training and Validation tell a planted effect far more often than one Validation part, and are falsely sure less. The table is in [59](issues/59-what-judges-a-small-table.md).
 - **What that doesn't show:** there the two models were fixed beforehand. In a search Training chose the step, so its rows may judge it only if the choice is made again without them.
 - [59](issues/59-what-judges-a-small-table.md) measures it inside 53's search. **The choice stays the user's,** and 14 and 15 wait for it. Confirmation is left alone whatever is chosen.
+
+## D78 - Power stops the search
+
+The user, 2026-12-31, in the research session: "Is Power used at all as a termination condition? If we don't have enough power, cut the node? We can accept this as a limitation of the data instead of our design if we can show the program works better with more data." Then: "go ahead and measure the power rule as a stop condition as a ticket. I want that to be default behavior", and "Make it a toggle flag."
+
+- **[58](issues/58-power-as-a-stop-condition.md) measures it,** on and off over the same tables. It is a toggle, on by default. 14 and 15 wait for it.
+- **On by default was said before the first result:** at 5,000 rows it costs 0.7 points at a level of a half, and 5.0 at 80%. The user confirms or changes the default and the level once 10,000 and 20,000 rows are in.
+- **A loss on small tables is accepted** as the data's limit ("That's fine if the power rule does that"). The loss at 5,000 rows is not covered by that.
+- **20,000 rows are allowed for this ticket** ("Make a 20k row as well"), past the map's limit of about 10,000.
+- **What the row-count trace says of D77:** Training rows are the larger want and Validation rows the smaller. From 1,200 and 360 rows, more of both bring 29.1 points, more Training alone 20.5, and more Validation alone 5.8. No solution is tuned for small tables: "let's not try too hard to create bespoke tuned solutions to small tables".
