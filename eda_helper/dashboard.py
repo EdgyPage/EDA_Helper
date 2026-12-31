@@ -506,6 +506,8 @@ SUITE_MODEL_FIELDS = [
           'The preparation "as_is" reads each number column as it is, which a model that '
           'scales then scales by its mean and spread. "straightened" puts each skewed one '
           'through a power first, such as a log. '
+          'zero_flags "on" adds a flag beside each number column with at least 20 zeros and 20 '
+          'other values in the Training part, 1 where it is zero. '
           'The Predictors "blanket" are the Markov blanket the Run plan found for the Target.'),
     field("budget", "Search budget", "budget",
           'Type 90 minutes and clear the field for the default. The search spends this '

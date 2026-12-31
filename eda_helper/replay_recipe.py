@@ -62,6 +62,7 @@ from .run_log.log import (columns_matched_by, linked_columns_matched_by, names_b
 from .steps_explore import MODELS_PROFILE, PROFILE
 from .steps_prepare import WAS_MISSING
 from .suite_models import BAYESIAN_NETWORK_ROW, EXPLANATORY_ROWS, KERNEL_SVM, NUMBER_TYPES
+from .suite_transforms import ZERO_FLAG
 from .wording import joined_as_list
 
 # In the Data packet: the folder of the recipes and their scripts, and the file that says how
@@ -140,6 +141,7 @@ _FEATURE_STEPS: dict[str, _MadeStep] = {
     "threshold indicators": _MadeStep(function="add_threshold",
                                       settings={"level": "threshold"}),
     "missing indicator": _MadeStep(function="add_missing_mark"),
+    ZERO_FLAG: _MadeStep(function="add_zero_flag"),
     "clipping": _MadeStep(function="add_clipped"),
     "quantile bins": _MadeStep(function="add_quantile_bins", settings={"bins": "bins"}),
     "splines": _MadeStep(function="add_splines", names="names"),
@@ -1001,7 +1003,7 @@ def _interaction_step_of(model: ReplayedModel, made: dict[str, object]) -> dict[
         powers = {}
         if made["settings"].get("straightened"):
             powers = {"straightened": made["settings"]["straightened"],
-                      "seed": model.constants["seed"]}
+                      **_power_seed_of(model)}
         return made_step.step_of(made, [made["name"]], **powers)
     # A rule's conditions name its sources.
     made = made | {"sources": []}
@@ -1018,6 +1020,14 @@ def _bins_among(model: ReplayedModel, names: list[str]) -> list[str]:
     """Which of `names` are ranges the run cut from a number."""
     return [name for name in names if name in model.features_read()
             and model.features[name]["kind"] == "quantile bins"]
+
+
+def _power_seed_of(model: ReplayedModel) -> dict[str, object]:
+    """The `seed` of the sample that `model`'s powers were fitted on; none where its run log
+    says they read every Training row, as it does from version 0.7."""
+    if "power_rows" in model.constants:
+        return {}
+    return {"seed": model.constants["seed"]}
 
 
 def _row_steps_of(model: ReplayedModel) -> list[dict[str, object]]:
@@ -1044,7 +1054,7 @@ def _row_steps_of(model: ReplayedModel) -> list[dict[str, object]]:
     straightened = model.fitted.get("straightened")
     if straightened:
         steps.append(_step("straighten_columns", predictors=straightened,
-                           seed=model.constants["seed"]))
+                           **_power_seed_of(model)))
     if model.fitted["class_balance"] != "none":
         constants = model.constants
         steps.append(_step("balance_classes", predictors=predictors,

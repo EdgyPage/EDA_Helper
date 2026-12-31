@@ -157,6 +157,7 @@ def example(tmp_path_factory: pytest.TempPathFactory) -> Written:
         content["inputs"]["raw_data_sources"] = ["orders.zip"]
         content["split"]["date_column"] = "order_date"
         content["combinations"] = [FUEL_PER_KM]
+        content["decisions"]["transform:distance_km"] = dict(explore_walks.LOG_BY_HAND)
 
     edit_run_file(run._folder, name_the_data)
     return written_to_the_end(run, decide_billing_date)

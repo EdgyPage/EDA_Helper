@@ -46,6 +46,7 @@ from scaling import ROWS, check_peak_flat, check_time_scales
 from test_model_weights import (add_case, assert_same_predictions, columns_at,
                                 predicted_alone)
 from explore_walks import (
+    LOG_BY_HAND,
     opened_run,
     decide_warned,
     edit_run_file,
@@ -152,21 +153,18 @@ def _go_to_the_end_without_group_aggregates(run: Run) -> None:
 
 
 def _prepare_orders(content: dict[str, object]) -> None:
-    """Read the orders through the script, using their actual date column."""
+    """Read the orders through the script, using their actual date column, and take the log of
+    their distance."""
     content["inputs"]["raw_data_sources"] = ["orders.csv"]
     content["cleaning_scripts"] = ["orders-1.py"]
     content["split"]["date_column"] = "order_date"
+    content["decisions"]["transform:distance_km"] = dict(LOG_BY_HAND)
 
 
 def _decide_orders(run: Run) -> None:
-    """Choose a yes/no field and a fitted log transform so replay must rebuild both."""
+    """Choose a yes/no field, which replay must rebuild as it does the log of distance."""
     content = read_content(run._folder)
     for proposal in content["proposals"]:
-        if proposal["id"] == "transform:distance_km":
-            chosen = content["decisions"].get(proposal["id"], {}).get("new_value")
-            change = {"transform": "box_cox", "lambda": 0.0}
-            if chosen != change:
-                run.decide(proposal["id"], change, reason="Use the log of distance.")
         if proposal["id"] == "type:channel":
             chosen = content["decisions"].get(proposal["id"], {}).get("new_value")
             if chosen != "boolean":

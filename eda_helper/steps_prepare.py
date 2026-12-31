@@ -88,9 +88,9 @@ from .run_file import combination_needs_training
 from .split import Split, codes_and_levels, method_text, split_of
 from .suite_transforms import (
     TRANSFORM_SAMPLE_ROWS,
+    asked_transform_proposals,
     combination_proposals,
     date_proposals,
-    power_transform_proposals,
     power_transform_table,
     transform_row,
 )
@@ -114,6 +114,17 @@ DATA_QUALITY_ID = "profile:data-quality"
 DUPLICATES_ID = "duplicate_rows"
 REPEATED_KEY_PREFIX = "repeated_unit_key:"
 POWER_TRANSFORMS_ID = "table:power-transforms"
+# What its columns about the power are called there, since prepare proposes none.
+SHAPE_COLUMNS = {"proposed": "would_help", "lambda_proposed": "lambda_used",
+                 "proposed_as": "used_as"}
+TRANSFORM_PREFIX = "transform:"
+# Why prepare shows a column's shape and leaves its transform to explore.
+WHY_NO_TRANSFORM = (
+    "Prepare shows how skewed each number column is, and proposes no transform for one, such "
+    "as its log. A linear model asks for errors close to normal, not for normal Predictors, "
+    "so a skewed column can serve a model well as it is. Explore tries each skewed column "
+    "as it is and transformed, and keeps the transform only where a model predicts better "
+    "with it.")
 DATE_COLUMNS_ID = "table:date-columns"
 HISTOGRAMS_ID = "table:histograms"
 # The columns of the histograms' bins table.
@@ -364,11 +375,12 @@ def data_quality(inputs: StepInputs) -> StepResult:
 
 
 def transform_proposals(inputs: StepInputs) -> StepResult:
-    """Propose transforms, Target-blind, each a new column beside its raw one (a Decision):
-    a power transform of each skewed number column, the two Predictors of each date (its day
-    of the week and its days since the first date), and each combination the Run file
-    names. Each reads its own columns, never another, so never a Target. Each power's
-    interval is at the run's confidence level."""
+    """Propose transforms, Target-blind, each a new column beside its raw one (a Decision): the
+    two Predictors of each date (its day of the week and its days since the first date), and
+    each combination the Run file names. Each reads its own columns, never another, so never a
+    Target. Each number column's shape is shown with the power transform that would straighten
+    it, its interval at the run's confidence level, and none is proposed (`WHY_NO_TRANSFORM`).
+    Where the Run file holds a Decision on a column's transform, its Proposal is made for it."""
     folder, decided = _typed_columns_of(inputs)
     level = confidence_of(inputs.run_file)
     predictors = _predictors_of(decided, inputs.run_file["decisions"])
@@ -380,22 +392,12 @@ def transform_proposals(inputs: StepInputs) -> StepResult:
     columns = open_clean_dataset(folder, numbers + dates + combined)
     rows = read_column_index(folder)["rows"]
     table = power_transform_table(columns, numbers, _picked_seed(inputs.earlier), level)
-    proposals = power_transform_proposals(table, POWER_TRANSFORMS_ID, level)
+    asked = _transforms_asked_for(decided, inputs.run_file["decisions"])
+    proposals = asked_transform_proposals(table, asked, POWER_TRANSFORMS_ID, level)
     proposals += date_proposals(columns, dates, DATE_COLUMNS_ID)
     proposals += combination_proposals(columns, combinations, COMBINATIONS_ID)
     artifacts = [
-        ArtifactData(id=POWER_TRANSFORMS_ID, kind="table",
-                     title="How skewed each number column is, and its power transform",
-                     caption="Each number column offered as a Predictor: its skew and the "
-                             "straightness of its normal Q–Q plot, before and after the power "
-                             "transform that would make it less skewed, with λ and its "
-                             "interval, read on a seeded sample of "
-                             f"{number_text(TRANSFORM_SAMPLE_ROWS)} rows, stated in the table, "
-                             "where it has more (the Statistics guide's \"Skew and the Q–Q "
-                             "correlation\"). standard_inside says whether a standard "
-                             "power, such as the log or the square root, lies inside λ's "
-                             "interval, and so is proposed in its place.",
-                     n=rows, data=table),
+        _shapes_artifact(table, rows),
         ArtifactData(id=DATE_COLUMNS_ID, kind="table", title="Each date column",
                      caption="Each date column offered as a Predictor, with its first and "
                              "last date and the rows that hold one.",
@@ -418,6 +420,47 @@ def transform_proposals(inputs: StepInputs) -> StepResult:
                   "columns": "; ".join(named["columns"])} for named in combinations])))
     return StepResult(proposals=proposals, artifacts=artifacts,
                       sizes={"n": rows, "c": len(decided), "p_m": len(numbers)})
+
+
+def _shapes_artifact(table: pd.DataFrame, rows: int) -> ArtifactData:
+    """The Artifact of each number column's shape, `power_transform_table`'s `table`, read from
+    `rows` rows."""
+    return ArtifactData(
+        id=POWER_TRANSFORMS_ID, kind="table",
+        title="How skewed each number column is",
+        caption="Each number column offered as a Predictor: its skew and the "
+                "straightness of its normal Q–Q plot, before and after the power "
+                "transform that would make it less skewed, with λ and its "
+                "interval, read on a seeded sample of "
+                f"{number_text(TRANSFORM_SAMPLE_ROWS)} rows, stated in the table, "
+                "where it has more (the Statistics guide's \"Skew and the Q–Q "
+                "correlation\"). standard_inside says whether a standard "
+                "power, such as the log or the square root, lies inside λ's "
+                "interval, and so is used in its place. Where it is False, "
+                "Box–Cox takes the nearest standard power all the same, and "
+                "Yeo–Johnson keeps its own best λ. lambda_used is the λ the "
+                "columns ending in _after were worked out at, and used_as is its "
+                "name. would_help says whether the power makes the column much "
+                "less skewed, and reason says why. Prepare proposes none of "
+                "them: explore tries them and keeps one only where a model "
+                "predicts better with it.",
+        n=rows, data=table.rename(columns=SHAPE_COLUMNS))
+
+
+def _transforms_asked_for(decided: dict[str, dict[str, object]],
+                          decisions: dict[str, dict[str, object]]) -> list[str]:
+    """The columns whose power transform the Run file's `decisions` hold a Decision on, the
+    rejected ones too; refused where one that goes ahead names no number column of
+    `decided`."""
+    asked = [proposal_id.removeprefix(TRANSFORM_PREFIX) for proposal_id in decisions
+             if proposal_id.startswith(TRANSFORM_PREFIX)]
+    for name in asked:
+        is_number = name in decided and decided[name]["type"] in MEASURE_TYPES
+        if not is_number and _is_going_ahead(f"{TRANSFORM_PREFIX}{name}", decisions):
+            refuse(f"The Run file's decisions ask for a transform of {name}, and this data has "
+                   f"no number column of that name. Correct {TRANSFORM_PREFIX}{name} under "
+                   "decisions, or take it out.")
+    return asked
 
 
 def split_proposal(inputs: StepInputs) -> StepResult:
@@ -487,6 +530,7 @@ def clean_dataset_export(inputs: StepInputs) -> StepResult:
         if decision is None or decision.answer not in GOING_AHEAD:
             continue
         change = _kept_change(proposal, decision)
+        _check_has_lambda(proposal, change)
         if change["transform"] == "box_cox" and change["lambda"] == 1.0:
             entries.append(_lambda_one_entry(proposal))
             continue
@@ -1589,6 +1633,15 @@ def _kept_change(proposal: Proposal, decision: Decision) -> dict[str, object]:
            "take. Decide it again with a λ for a power transform, such as "
            f'run.decide("{proposal.id}", 0.5), or with the keys of its change to replace, '
            f'such as run.decide("{proposal.id}", {{"transform": "yeo_johnson"}}).')
+
+
+def _check_has_lambda(proposal: Proposal, change: dict[str, object]) -> None:
+    """Refuse a power transform whose `change` has no λ: none was fitted to the column, and its
+    Decision gives none."""
+    if "lambda" in change and change["lambda"] is None:
+        refuse(f"No power was fitted to {proposal.columns[0]}, so {proposal.id} has no λ to "
+               "make its column with. Decide it again with a λ of your own, such as "
+               f'run.decide("{proposal.id}", 0.5), or reject it.')
 
 
 @dataclass(frozen=True, kw_only=True)

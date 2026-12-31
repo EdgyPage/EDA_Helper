@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pytest
-from scipy import stats
+from scipy import optimize, stats
 
 from eda_helper import suite_transforms
 from eda_helper.records import Proposal
@@ -328,6 +328,23 @@ def test_skewed_predictors_are_proposed_the_log_or_yeo_johnson_where_there_are_z
         assert proposal.artifact_ids == ["table:transforms"]
         assert "p-value" not in proposal.evidence
         assert "never a Target" in proposal.evidence
+
+
+def fails_to_bracket(*_: object, **__: object) -> float:
+    """What SciPy's search for a power does with a column it finds no best power for: it raises
+    its own `BracketError`, as `bracket` does here where every power is as good."""
+    return optimize.bracket(lambda _: 0.0)[0]
+
+
+def test_a_column_no_power_can_be_fitted_to_still_shows_its_shape(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(suite_transforms.stats, "yeojohnson_normmax", fails_to_bracket)
+    refunds = _prepare_columns()["refunds"]
+    row = suite_transforms.power_transform_table(
+        {"refunds": refunds}, ["refunds"], seed=0, level=0.95).iloc[0]
+    present = refunds.dropna().to_numpy(dtype=float)
+    assert row["skew"] == pytest.approx(stats.skew(present, bias=False))
+    assert "refunds" in row["reason"]
 
 
 def test_the_table_states_its_seeded_sample_and_draws_the_same_one_each_time() -> None:

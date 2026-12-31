@@ -30,10 +30,11 @@ from explore_walks import fewer_resamples
 from test_steps_explore import _rote_feature_inputs, _rote_feature_rows
 
 
-# The moves of version 0.6, in the order the search tries them: their names are the stages' in
-# the record, the Checkpoints and the Report.
-MOVE_NAMES = ["missing_values", "rote_features", "interactions", "predictors", "class_balance",
-              "preparation"]
+# The moves in the order the search tries them, which makes a column's zero flag before the
+# ratios and a curve last: their names are the stages' in the record, the Checkpoints and the
+# Report.
+MOVE_NAMES = ["missing_values", "rote_features", "zero_flags", "interactions", "predictors",
+              "class_balance", "preparation"]
 NOTHING_KEPT = FitCheckpoints(run_folder=None)
 
 # The made-up move below: the column it adds, and what it says of itself.

@@ -497,7 +497,11 @@ def test_every_run_file_key_is_one_the_run_file_holds() -> None:
         if language == "json":
             for section, value in json.loads(code).items():
                 assert section in run_file.SECTIONS, section
-                if isinstance(value, dict):
+                if section == "decisions":
+                    # Its keys are Proposals, each with its Decision.
+                    assert all(set(decision) == set(run_file.DECISION_KEYS)
+                               for decision in value.values()), section
+                elif isinstance(value, dict):
                     assert set(value) <= set(run_file.SECTION_KEYS[section]), section
 
 

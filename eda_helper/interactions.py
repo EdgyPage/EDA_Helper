@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 from hashlib import sha256
 from itertools import combinations
 import json
@@ -161,23 +161,26 @@ class _ValidationSlopes:
 
 @dataclass(frozen=True, kw_only=True)
 class InteractionTests:
-    """The Validation table, its Test ledger rows, and the Proposals it supports."""
+    """The Validation table, its Test ledger rows, and the Proposals it supports, with why each
+    skewed column that couldn't be straightened wasn't (`not_straightened`)."""
 
     table: pd.DataFrame
     ledger_entries: tuple[LedgerEntry, ...]
     proposals: tuple[Proposal, ...]
     slope_comparisons: dict[str, SlopeContrast]
+    not_straightened: dict[str, str] = field(default_factory=dict)
 
 
 class TrainingPowers:
     """The power that straightens each number column on the Training rows at `training`, a mask
     or positions (`suite_transforms.straightening_power_of`), worked out once a column however
-    many pairs read it."""
+    many pairs read it. `refused` says why each skewed column that no power could be fitted to
+    has none."""
 
-    def __init__(self, columns: Mapping[str, pd.Series], training: np.ndarray, seed: int
-                 ) -> None:
-        self.columns, self.training, self.seed = columns, training, seed
+    def __init__(self, columns: Mapping[str, pd.Series], training: np.ndarray) -> None:
+        self.columns, self.training = columns, training
         self.found: dict[str, dict[str, object] | None] = {}
+        self.refused: dict[str, str] = {}
 
     def pair_powers_of(self, operation: str, names: tuple[str, ...]
                        ) -> dict[str, dict[str, object]]:
@@ -191,7 +194,12 @@ class TrainingPowers:
                 continue
             if name not in self.found:
                 values = numbers_of(self.columns[name])[self.training]
-                self.found[name] = straightening_power_of(values, self.seed)
+                try:
+                    self.found[name] = straightening_power_of(values)
+                except Refused as failure:
+                    # The pair is still made from the column as it is.
+                    self.found[name] = None
+                    self.refused[name] = str(failure)
             power = self.found[name]
             if power is not None:
                 powers[name] = {key: power[key] for key in ("transform", "lambda")}
@@ -216,7 +224,7 @@ def interaction_features_of(
     """
     features = []
     if powers is None:
-        powers = TrainingPowers(columns, training_rows, seed=0)
+        powers = TrainingPowers(columns, training_rows)
     occupied = set(columns) | set(reserved_names)
     if model_rows is not None:
         occupied.update(model_rows.predictors)
@@ -574,7 +582,7 @@ def test_interactions_of(
     occupied = set(columns) | set(reserved_names)
     if model_rows is not None:
         occupied.update(model_rows.predictors)
-    powers = TrainingPowers(columns, rows.positions[rows.training], seed)
+    powers = TrainingPowers(columns, rows.positions[rows.training])
     draws = validation_interaction_draws_of(
         columns, candidates, training_positions=rows.positions[rows.training],
         level=level, draw_allowance=draw_allowance, powers=powers)
@@ -597,8 +605,9 @@ def test_interactions_of(
         prepared = model_rows if candidate.conditions else None
         tested.extend(_candidate_tests_of(rank, candidate, observed, rows, main, levels,
                                           settings, prepared))
-    return _interaction_tests(tested, target, rows.score_type, artifact_id, level, model_rows,
-                              weighted=weights is not None)
+    tests = _interaction_tests(tested, target, rows.score_type, artifact_id, level, model_rows,
+                               weighted=weights is not None)
+    return replace(tests, not_straightened=powers.refused)
 
 
 def _validation_rows_of(
@@ -664,7 +673,7 @@ def validation_interaction_draws_of(
     if not 0 < level < 1:
         refuse("Give the interaction confidence level as a number between zero and one.")
     if powers is None:
-        powers = TrainingPowers(columns, training_positions, seed=0)
+        powers = TrainingPowers(columns, training_positions)
     potential_tests = _potential_tests_of(columns, candidates, training_positions, powers)
     if not potential_tests:
         return InteractionDrawPlan(potential_tests=0, draws_per_test=0, note="")

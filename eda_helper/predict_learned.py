@@ -316,7 +316,7 @@ def _powers_learned(columns: dict[str, pd.Series], split: dict[str, object],
     training = replay_functions.interaction_rows_of(split)
     powers = {}
     for number, power in replay_functions.pair_powers_of(
-            columns, training, given["straightened"], given["seed"]).items():
+            columns, training, given["straightened"], given.get("seed")).items():
         powers[number] = {"transform": power["transform"], "lambda": float(power["lambda"])}
         if power["transform"] == "box_cox":
             lowest = lowest_above_zero_of(numbers_of(columns[number])[training])

@@ -19,6 +19,7 @@ import json
 import re
 
 from .forecasting import TOP_LEVELS
+from .steps_prepare import WHY_NO_TRANSFORM
 from .wording import count_of
 from .workflows import REPORT_TITLE, UNUSUAL_ROWS_AND_DRIFT_NOTE, WORKFLOWS, Workflow
 
@@ -55,7 +56,7 @@ WORDS = {
                 "zips of them, in the Study's `raw/` folder. Each file, zip or folder of CSV "
                 "files there is one Raw data source.",
     "Proposal": "a change the Toolbox offers, with the evidence for it, such as a column's "
-                "type, a column to drop or a transform.",
+                "type, a column to drop or a new column made from a date.",
     "Decision": "your answer to a Proposal: accept it, change it to another value, or reject "
                 "it, with your reason. **Nothing changes your data until a Decision accepts "
                 "or changes a Proposal.**",
@@ -351,6 +352,8 @@ def _workflow_text(workflow: Workflow) -> str:
             mark = " ◆"
         lines.append(f"- `Step {number} of {steps}`: {step.title}{mark}")
     lines += [f"- Then: {REPORT_TITLE}", ""]
+    if workflow.name == "prepare":
+        lines += [WHY_NO_TRANSFORM, ""]
     if workflow.name == "explore":
         lines += [UNUSUAL_ROWS_AND_DRIFT_NOTE, ""]
     lines += [f"Its end goal: {workflow.end_goal}.", "", "## What the run writes", "",

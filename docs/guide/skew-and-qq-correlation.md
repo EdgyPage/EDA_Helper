@@ -7,8 +7,8 @@ Source checked: yes
 
 ## What it is
 
-Two measures of a number column's shape, which together decide whether prepare proposes a power
-transform. The **skew** measures how lopsided the values are: 0 for a symmetric spread, above 0
+Two measures of a number column's shape, which together say whether a power transform would draw in
+its tail. The **skew** measures how lopsided the values are: 0 for a symmetric spread, above 0
 for a long tail to the right (a few very large values, as revenue often has), below 0 for one to
 the left. The **Q–Q correlation** is the correlation of the column's normal Q–Q plot, its sorted
 values against where a bell curve would put them: 1 when the plot is a straight line, lower the
@@ -17,9 +17,33 @@ more it bends.
 ## When the Toolbox runs or proposes it
 
 prepare's transform step measures both for every number Predictor, reading that Predictor alone,
-never a Target, and shows them in one table. A transform is proposed when the skew is beyond ±1
-and the transform's λ changes something and raises the Q–Q correlation; the table shows both
-before and after, and why a Predictor got no Proposal.
+never a Target, and shows them in one table, before and after the power transform that would
+straighten the column most. The transform would help when the skew is beyond ±1 and its λ changes
+something and raises the Q–Q correlation; the table gives the reason either way.
+
+prepare proposes no transform (it did before version 0.7). A linear model asks for errors that are
+close to normal, not for Predictors that are: a skewed Predictor can fit well as it is, and a
+symmetric one can still have a curved effect. What decides is how well a model then predicts, which
+prepare can't see, since it never reads a Target. explore tries each skewed column as it is and
+transformed, and keeps the transform only where a model predicts better with it (see "Guided
+search").
+
+To add a transform yourself, before prepare's transform step or after it, write a Decision for it in
+`run.json`, then run `run.go()`. For the log of `revenue`, add this under `decisions`, with your own
+reason and date:
+
+- `"transform:revenue": {"answer": "change", "reason": "Read it on a log scale.", "date":
+  "2026-12-30", "new_value": 0, "made_in_bulk": false, "stale": false}`
+
+`new_value` is λ: 0 for the log, 0.5 for the square root, -1 for the reciprocal. `answer` is
+"change" because you give the λ yourself. `made_in_bulk` and `stale` are marks the Toolbox keeps on
+each Decision: leave both `false`. `run.decide` can't add this Decision, since it answers only a
+Proposal prepare has already made.
+
+prepare then makes `revenue_log` beside `revenue`, which stays. A column with a zero or a negative
+takes Yeo–Johnson at that λ instead (see "Box–Cox" and "Yeo–Johnson"). There, λ 0 is log(value + 1)
+for the values at or above zero, whose results swing with the column's units. A Run file from before
+0.7 that accepted a transform still makes it.
 
 ## What it assumes, and how the Toolbox checks
 

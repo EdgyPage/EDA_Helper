@@ -17,12 +17,17 @@ long tail?"
 
 ## When the Toolbox runs or proposes it
 
-prepare's transform step proposes it for a number Predictor whose values are all above zero and
-whose skew is beyond ±1 (see the "Skew and the Q–Q correlation" entry), when the λ it would use
-changes something and straightens the column's normal Q–Q plot. It reads that Predictor alone,
-never a Target. Accepted, it makes a new column beside the old one, which stays: `revenue_log`,
-`revenue_sqrt`, `revenue_reciprocal`, or `revenue_box_cox` for any other λ. Your Decision may
-change λ, or reject the Proposal and keep the column as it was; either way the Lineage records it.
+prepare's table of shapes gives this transform for a number Predictor whose values are all above
+zero, and says it would help where the skew is beyond ±1 (see the "Skew and the Q–Q correlation"
+entry) and the λ it would use changes something and straightens the column's normal Q–Q plot. It
+reads that Predictor alone, never a Target.
+
+prepare makes a Proposal for a column only where the Run file already holds a Decision on its
+transform: one you write yourself (the "Skew and the Q–Q correlation" entry shows how), or one from
+before version 0.7. Where that Decision goes ahead, it makes a new column beside the old one, which
+stays: `revenue_log`, `revenue_sqrt`, `revenue_reciprocal`, or `revenue_box_cox` for any other λ. The
+Lineage records your Decision, a rejected one too.
+
 explore reads the columns you offer as Predictors in the Objective. Offer the new column where a
 long tail pulls on a straight-line model, or the raw one where you want an effect per unit.
 Offering both is seldom useful: they say nearly the same thing, so a straight-line model can't
@@ -43,16 +48,17 @@ it by hand.
 Every value is above zero: a column with a zero or a negative gets Yeo–Johnson instead (see that
 entry), never log(1 + value). The bell curve is only the yardstick λ is measured against, a plain
 way to say "the tail drawn in": a Predictor needs no particular shape for a straight-line model, so
-the transform isn't proposed to make the column "normal": a long tail lets a few extreme values pull
+the transform isn't there to make the column "normal": a long tail lets a few extreme values pull
 hard on a fit (they have high leverage), and a curved relationship may straighten once the tail is
 drawn in. λ is worked out on a seeded sample of at most 200,000 of the column's values, which the
 Proposal states with its seed.
 
 ## Its effect size, and how to read it
 
-The Proposal gives λ's best value with its interval at the run's confidence level, the λ proposed,
-and the skew and Q–Q correlation before and after: "revenue is skewed: its skew is 2.31 ...
-Box–Cox's best λ is 0.04 (95% interval -0.01 to 0.09), so the log, a standard value inside that
+The Proposal says first that the Run file holds a Decision on the column's transform, which is why
+there is one. It then gives λ's best value with its interval at the run's confidence level, the λ
+proposed, and the skew and Q–Q correlation before and after: "revenue is skewed: its skew is 2.31
+... Box–Cox's best λ is 0.04 (95% interval -0.01 to 0.09), so the log, a standard value inside that
 interval, is proposed: the transform brings the skew to 0.05 and the Q–Q correlation to 0.998". With
 many rows the interval is narrow and may hold no standard value; the nearest is then proposed, the
 Proposal says so, and your Decision may use the best λ itself. On the log scale, a model's

@@ -40,6 +40,7 @@ from eda_helper import (
     run_file,
     run_plan,
     steps_prepare,
+    suite_transforms,
     workflows,
     wording,
 )
@@ -55,6 +56,7 @@ from eda_helper.records import (
     StepInputs,
     StepResult,
 )
+from eda_helper.notebooks import notebook_text
 from eda_helper.refusals import Refused
 from eda_helper.run import Run
 from eda_helper.text import number_text
@@ -62,8 +64,10 @@ from eda_helper.workflows import Step, Workflow
 
 import scaling
 import test_registry
+from replayed_visits import decided
 from test_run_summary import recorded_lines, stated_work_not_counted
 from test_steps_effects import finished as effects_finished  # noqa: F401 (a fixture)
+from test_suite_transforms import fails_to_bracket
 
 # The example's Raw data columns, as orders.zip holds them.
 ORDERS_COLUMNS = ["order_id", "order_date", "billing_date", "site", "channel", "priority",
@@ -77,7 +81,7 @@ FUEL_PER_KM = {"name": "fuel_cost_per_km", "operation": "ratio",
 # Each Decision step's stop line, in order.
 STOPS = ["Step 3 of 8: Propose each column's type: the run waits here",
          "Step 4 of 8: Propose a \"was missing\" column",
-         "Step 6 of 8: Propose transforms",
+         "Step 6 of 8: Show each number column's shape",
          "Step 7 of 8: Propose the Split"]
 
 
@@ -265,14 +269,41 @@ def test_the_ten_most_common_patterns_of_columns_missing_together_are_counted(
     assert {"distance_km", "late"} <= set(listed)
 
 
-def test_the_transform_step_proposes_power_transforms_date_predictors_and_combinations(
+def test_the_transform_step_proposes_date_predictors_and_combinations_and_no_transform(
         finished: Finished) -> None:
+    """0.7 build ticket 06: explore chooses a transform, by how a model then predicts."""
     ids = set(proposal_ids(finished.run_folder, "transform_proposals"))
-    assert {"transform:order_value", "day_of_week:order_date",
-            "days_since_first_date:order_date", "day_of_week:billing_date",
-            "combination:fuel_cost_per_km"} <= ids
-    # An identifier is never offered a transform.
+    assert {"day_of_week:order_date", "days_since_first_date:order_date",
+            "day_of_week:billing_date", "combination:fuel_cost_per_km"} <= ids
+    assert [proposal_id for proposal_id in ids if proposal_id.startswith("transform:")] == []
     assert not any(proposal_id.endswith(":order_id") for proposal_id in ids)
+    lineage, _ = read_lineage(clean_folder_of(finished.study_folder))
+    assert [entry.column for entry in lineage
+            if str(entry.decision_id).startswith("transform:")] == []
+
+
+def test_prepare_still_shows_the_shape_of_each_number_column(finished: Finished) -> None:
+    text = (finished.run_folder / "packet" / "table" / "power-transforms.csv").read_text(
+        encoding="utf-8")
+    shapes = {row["predictor"]: row for row in csv.DictReader(io.StringIO(text))}
+    assert {"distance_km", "travel_minutes", "fuel_cost", "order_value"} <= set(shapes)
+    assert float(shapes["order_value"]["skew"]) > 1
+    assert 0 < float(shapes["order_value"]["qq_correlation"]) < 1
+
+
+@pytest.mark.parametrize("page", ["notebook", "guide"])
+def test_prepare_s_pages_say_that_linear_models_ask_for_normal_errors(page: str) -> None:
+    """Why prepare proposes no transform: the errors are asked to be normal, not a column."""
+    if page == "notebook":
+        cells = json.loads(notebook_text("prepare", "run-prepare-first-look-1", "study"))
+        text = " ".join("".join(cell["source"]) for cell in cells["cells"])
+    else:
+        text = (Path(__file__).parents[2] / "docs" / "guide" /
+                "skew-and-qq-correlation.md").read_text(encoding="utf-8")
+    sentences = re.split(r"(?<=[.:;])\s", " ".join(text.lower().split()))
+    assert [sentence for sentence in sentences
+            if "linear model" in sentence and "normal" in sentence and "error" in sentence
+            and "predictor" in sentence]
 
 
 def test_the_transform_step_bins_every_number_and_date_column_for_its_histogram(
@@ -310,14 +341,14 @@ def test_the_clean_dataset_holds_the_kept_columns_the_new_ones_and_the_split(
     assert clean_folder.name == "clean-orders-1"
     columns = open_clean_dataset(clean_folder)
     assert "currency" not in columns, "a constant column, dropped"
-    assert {"order_value_log", "order_date_day_of_week", "order_date_days_since_first",
+    assert "order_value_log" not in columns, "explore chooses a transform, not prepare"
+    assert {"order_date_day_of_week", "order_date_days_since_first",
             "fuel_cost_per_km", "distance_km_was_missing", "late_was_missing",
             "split_left_out", "split_stratum_weight", "part"} <= set(columns)
     assert len(columns["part"]) == 50_183
     assert set(columns["part"].astype(str)) == {"training", "validation", "confirmation"}
     assert str(columns["order_value"].dtype) == "float64"
     assert columns["order_value"].max() > 1000, "$1,234.56 read as 1234.56"
-    np.testing.assert_allclose(columns["order_value_log"], np.log(columns["order_value"]))
     assert str(columns["billing_date"].dtype).startswith("datetime64")
     assert set(columns["billing_date"].dt.day.dropna()) == {1}, "read day first"
     for name in ("run.json", "lineage.json", "profile.json"):
@@ -576,20 +607,73 @@ def test_a_rejected_type_leaves_the_column_as_written_text(tmp_path: Path) -> No
     assert entry.reason == "Kept as written."
 
 
-def test_a_power_transform_s_lambda_can_be_changed(tmp_path: Path) -> None:
-    run = new_prepare_run(tmp_path, {"orders.csv": small_orders()})
+# --- A transform added by hand ----------------------------------------------------------------
 
-    def square_root_of_revenue(run: Run) -> None:
-        decided = read_content(run._folder)["decisions"]
-        if "transform:revenue" in proposal_ids(run._folder) and \
-                decided["transform:revenue"]["answer"] != "change":
-            run.decide("transform:revenue", 0.5)
 
+def run_with_transforms(folder: Path, transforms: dict[str, dict[str, object]]) -> Run:
+    """A prepare run of `small_orders`, whose Run file already holds a Decision on the
+    transform of each column of `transforms`, with the fields given: how a person adds one,
+    since prepare proposes none."""
+    run = new_prepare_run(folder, {"orders.csv": small_orders()})
+    edit_run_file(run._folder, lambda content: content["decisions"].update({
+        f"transform:{name}": decided("change") | fields
+        for name, fields in transforms.items()}))
+    return run
+
+
+def test_a_transform_a_person_adds_in_the_run_file_is_made(tmp_path: Path) -> None:
+    """`staff` isn't skewed, so no version proposed one for it."""
+    run = run_with_transforms(tmp_path, {
+        "revenue": {"new_value": 0.5},
+        "staff": {"new_value": {"transform": "yeo_johnson", "lambda": 0.5}}})
     with stub_report_in_place():
-        go_to_the_end(run, square_root_of_revenue)
+        go_to_the_end(run)
+    clean_folder = clean_folder_of(tmp_path / "study")
+    columns = open_clean_dataset(clean_folder)
+    revenue = columns["revenue"].to_numpy(dtype=float)
+    np.testing.assert_allclose(columns["revenue_sqrt"], np.sqrt(revenue))
+    staff = columns["staff"].to_numpy(dtype=float, na_value=np.nan)
+    # A missing value stays missing, and is no 0.
+    assert np.isnan(staff).any()
+    np.testing.assert_allclose(columns["staff_yeo_johnson"], 2 * (np.sqrt(staff + 1) - 1))
+    lineage, _ = read_lineage(clean_folder)
+    for name, column in (("revenue", "revenue_sqrt"), ("staff", "staff_yeo_johnson")):
+        (entry,) = [entry for entry in lineage_of(lineage, column) if entry.column == column]
+        assert entry.decision_id == f"transform:{name}"
+        assert raw_columns_of(lineage, column) == [name]
+    # Nothing beside the two the person asked for.
+    assert {name.partition(":")[2] for name in proposal_ids(run._folder)
+            if name.startswith("transform:")} <= {"revenue", "staff"}
+
+
+def test_a_run_file_from_before_0_7_that_accepted_a_transform_still_makes_it(tmp_path: Path
+                                                                              ) -> None:
+    run = run_with_transforms(tmp_path, {"revenue": {"answer": "accept"}})
+    with stub_report_in_place():
+        go_to_the_end(run)
     columns = open_clean_dataset(clean_folder_of(tmp_path / "study"))
-    assert "revenue_sqrt" in columns
-    assert "revenue_log" not in columns
+    np.testing.assert_allclose(columns["revenue_log"],
+                               np.log(columns["revenue"].to_numpy(dtype=float)))
+
+
+def test_a_transform_no_power_was_fitted_for_needs_a_lambda_of_the_person_s(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(suite_transforms.stats, "boxcox", fails_to_bracket)
+    run = run_with_transforms(tmp_path, {"revenue": {"answer": "accept"}})
+    with stub_report_in_place():
+        with pytest.raises(Refused, match="No power was fitted to revenue"):
+            go_to_the_end(run)
+        run.decide("transform:revenue", 0.5)
+        go_to_the_end(run)
+    columns = open_clean_dataset(clean_folder_of(tmp_path / "study"))
+    np.testing.assert_allclose(columns["revenue_sqrt"],
+                               np.sqrt(columns["revenue"].to_numpy(dtype=float)))
+
+
+def test_a_transform_of_a_column_that_isn_t_there_is_refused(tmp_path: Path) -> None:
+    run = run_with_transforms(tmp_path, {"revenu": {"new_value": 0.0}})
+    with stub_report_in_place(), pytest.raises(Refused, match="revenu\\b"):
+        go_to_the_end(run)
 
 
 def test_a_rejected_split_is_refused_at_the_export(tmp_path: Path) -> None:

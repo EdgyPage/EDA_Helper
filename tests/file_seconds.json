@@ -87,6 +87,7 @@
   "tests/toolbox/test_example.py": 9.8,
   "tests/toolbox/test_example_study.py": 1.7,
   "tests/toolbox/test_experiment_run_log.py": 11.4,
+  "tests/toolbox/test_explore_transforms.py": 141.8,
   "tests/toolbox/test_features.py": 0.0,
   "tests/toolbox/test_fit_numbers.py": 107.1,
   "tests/toolbox/test_forecast_run_log.py": 36.6,

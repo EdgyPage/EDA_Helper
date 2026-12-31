@@ -437,6 +437,11 @@ _Avoid_: feature, independent variable, input, x
 A Predictor made by a standard transformation for a column's type, such as the month of a
 date or a category's frequency.
 
+**Zero flag**:
+A Predictor beside a number column that is 1 where the column is zero and 0 elsewhere, a missing
+value included. The search offers it, and the number itself stays.
+_Avoid_: zero indicator, zero dummy
+
 **Interaction feature**:
 A Predictor made from two Predictors together so a model can represent their joint
 relationship with the Target, such as how the relationship with order size varies by site.

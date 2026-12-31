@@ -77,7 +77,7 @@ from .suite_models import (BAYESIAN_NETWORK_ROW, KERNEL_COLUMN_FLOOR, KERNEL_SVM
                            log_ols_smearing_of, model_name_of, model_row, model_rows_of,
                            placeholder_zeros_of, predictions_of, settings_of,
                            straightened_rows_of, target_numbers_of, tree_rules_of)
-from .suite_transforms import power_text_of
+from .suite_transforms import numbers_of, power_text_of, zero_flag_of
 from .text import number_text
 from .wording import count_of, joined_as_list
 from .understanding import Importances, permutation_importances_of
@@ -209,7 +209,7 @@ def design_record_of(profile: dict[str, object], setup: dict[str, object],
     profile of the Target and the models step's `setup`: the Target's type, its Unit key and
     the Split's, each category's top levels, the weight column `weights` (or None), the
     Predictor lists, the Run file's settings and fills, each rote feature and interaction
-    with its recipe, and the searched candidates' interactions and lists."""
+    with its recipe, and the searched candidates' interactions, zero flags and lists."""
     search = setup.get("search", {})
     searched = bool(search.get("candidates"))
     return {"target_type": profile["target_type"], "unit_key": profile["unit_key"],
@@ -219,6 +219,7 @@ def design_record_of(profile: dict[str, object], setup: dict[str, object],
             "features": setup["features"], "interactions": setup.get("interactions", []),
             "interaction_names": setup.get("interaction_names", []),
             "search_interactions": search["interactions"] if searched else [],
+            "zero_flags": search.get("zero_flags", []) if searched else [],
             "lists": search["lists"] if searched else {}}
 
 
@@ -401,7 +402,8 @@ def _fitted_with_json(fit: FittedModel, rows: ModelRows,
     model's."""
     design = fitted_with.design
     reads = set(fit.predictors)
-    made = [item for item in design["features"] if reads.intersection(item["names"])]
+    made = [item for item in [*design["features"], *design.get("zero_flags", [])]
+            if reads.intersection(item["names"])]
     loadings = {item["sources"][0]: item["parameters"]["loadings"] for item in made
                 if item["kind"] == features.TFIDF and "loadings" in item["parameters"]}
     record = {
@@ -439,7 +441,9 @@ def _interactions_read(fit: FittedModel, design: dict[str, object]) -> list[dict
 
 def _straightened_json(fit: FittedModel, rows: ModelRows) -> dict[str, object]:
     """The card's `straightened`, for a `fit` that straightens any column, else nothing. It has
-    an entry for each: its `power`, and how much the prediction changes on average (`effect`;
+    an entry for each: its `power`, what that was `fitted_on` (the numbers the transform takes,
+    the column's units, and how many Training values it read and passed over as no number), and
+    how much the prediction changes on average (`effect`;
     by class where it gives each class a chance) between the column's lower and upper Training
     quartiles, `low` and `high`, in the column's own units, over the `sample` of at most
     EFFECT_ROWS Training rows it states, whose other Predictors stay as they are."""
@@ -451,8 +455,9 @@ def _straightened_json(fit: FittedModel, rows: ModelRows) -> dict[str, object]:
     read = {name: rows.predictors[name][sampled] for name in fit.predictors}
     entries = []
     for name, power in fit.straightened.items():
-        ends = exact_quantiles(np.asarray(rows.predictors[name][training], dtype=np.float64),
-                               [0.25, 0.75])
+        values = np.asarray(rows.predictors[name][training], dtype=np.float64)
+        read_by_power = int(np.isfinite(values).sum())
+        ends = exact_quantiles(values, [0.25, 0.75])
         predicted = []
         for end in ends:
             moved = replace(rows, predictors=read | {name: np.full(len(sampled), end)})
@@ -460,8 +465,11 @@ def _straightened_json(fit: FittedModel, rows: ModelRows) -> dict[str, object]:
         change = np.mean(predicted[1] - predicted[0], axis=0)
         effect = (float(change) if change.ndim == 0 else
                   dict(zip(rows.classes, map(float, change), strict=True)))
-        entries.append({"predictor": name, "power": power, "low": float(ends[0]),
-                        "high": float(ends[1]), "effect": effect,
+        takes = "numbers above 0" if power["transform"] == "box_cox" else "any number"
+        fitted_on = {"takes": takes, "units": "the column's own", "values": read_by_power,
+                     "passed_over": len(values) - read_by_power}
+        entries.append({"predictor": name, "power": power, "fitted_on": fitted_on,
+                        "low": float(ends[0]), "high": float(ends[1]), "effect": effect,
                         "sample": _sample_json(sample)})
     return {"straightened": entries}
 
@@ -746,7 +754,9 @@ def design_of(card: dict[str, object], columns: dict[str, pd.Series]) -> ModelRo
         refuse(f"{len(added.refusals)} of the {len(searched)} interactions the search fitted "
                f"could not be fitted again. {' '.join(added.refusals)} Check that the Clean "
                f"dataset the Model card names, {card['dataset']}, is as the run left it.")
-    return replace(added.rows, predictor_sets={**rows.predictor_sets, **design["lists"]})
+    # A card from before 0.7 has no flags.
+    flagged = with_zero_flags(added.rows, columns, design.get("zero_flags", []))
+    return replace(flagged, predictor_sets={**rows.predictor_sets, **design["lists"]})
 
 
 def refit_of(card: dict[str, object], rows: ModelRows) -> FittedModel:
@@ -922,6 +932,19 @@ def with_interaction_columns(rows: ModelRows, columns: dict[str, pd.Series],
         rows=replace(rows, predictors=predictors, levels=levels,
                      generated=rows.generated.union(*made)),
         items=kept, made=made, refusals=refusals)
+
+
+def with_zero_flags(rows: ModelRows, columns: dict[str, pd.Series],
+                    flags: list[dict[str, object]]) -> ModelRows:
+    """`rows` with each of the zero flags `flags` (`RoteFeature.saved`) added as a generated
+    Predictor: made from `columns`, where a missing value is still missing, so a row whose value
+    was filled is never said to be zero."""
+    made = {}
+    for item in flags:
+        (source,), (name,) = item["sources"], item["names"]
+        made[name] = zero_flag_of(numbers_of(columns[source]))
+    return replace(rows, predictors=rows.predictors | made,
+                   generated=rows.generated.union(made))
 
 
 def _filled_columns_of(rows: ModelRows, columns: dict[str, pd.Series],

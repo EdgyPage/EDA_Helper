@@ -14,14 +14,17 @@ zeros, be made less skewed without adding an arbitrary 1 before taking its log?"
 
 ## When the Toolbox runs or proposes it
 
-prepare's transform step proposes it for a number Predictor with a zero or a negative and a skew
-beyond ±1 (see the "Skew and the Q–Q correlation" entry), when λ 1, which changes nothing, lies
-outside λ's interval at the run's confidence level and the transform straightens the column's normal
-Q–Q plot. It reads that Predictor alone, never a Target. Accepted, it makes `<column>_yeo_johnson`
-beside the old column, which stays. Your Decision may change λ or reject the Proposal; the Lineage
-records either.
+prepare's table of shapes gives this transform for a number Predictor with a zero or a negative, and
+says it would help where the skew is beyond ±1 (see the "Skew and the Q–Q correlation" entry), λ 1,
+which changes nothing, lies outside λ's interval at the run's confidence level, and the transform
+straightens the column's normal Q–Q plot. It reads that Predictor alone, never a Target.
 
-explore also straightens a skewed number column itself, with no Proposal and no new column in the
+prepare makes a Proposal for a column only where the Run file already holds a Decision on its
+transform: one you write yourself (the "Skew and the Q–Q correlation" entry shows how), or one from
+before version 0.7. Where that Decision goes ahead, it makes `<column>_yeo_johnson` beside the old
+column, which stays. The Lineage records your Decision, a rejected one too.
+
+explore straightens a skewed number column itself, with no Proposal and no new column in the
 dataset, for a model that tries its columns straightened (see "Guided search") and for a pair of
 columns (see "Interaction Feature"). It uses Yeo–Johnson where a Training value is zero or
 negative, at the λ that fits the Training values best, and only where the skew is beyond ±1 and
@@ -43,11 +46,12 @@ seed.
 
 ## Its effect size, and how to read it
 
-The Proposal gives λ's best value and its interval at the run's confidence level, which it proposes
-as it is (never rounded, since λ 0 would be log(1 + value) for the values at or above zero), and the
-skew and Q–Q correlation before and after: "refunds has zeros or negatives, so Yeo–Johnson is used
-... Its best λ is 0.21 (95% interval 0.18 to 0.24), which is proposed: the transform brings the skew
-to 0.40".
+The Proposal says first that the Run file holds a Decision on the column's transform, which is why
+there is one. It then gives λ's best value and its interval at the run's confidence level, which it
+proposes as it is (never rounded, since λ 0 would be log(1 + value) for the values at or above
+zero), and the skew and Q–Q correlation before and after: "refunds has zeros or negatives, so
+Yeo–Johnson is used ... Its best λ is 0.21 (95% interval 0.18 to 0.24), which is proposed: the
+transform brings the skew to 0.40".
 
 ## What it can't tell you
 

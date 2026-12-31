@@ -8,7 +8,8 @@ Source checked: yes
 ## What it is
 
 The guided search compares ways to fit a model. It works through missing-value fills,
-Predictors made by standard transformations such as the month from a date, interactions,
+Predictors made by standard transformations such as the month from a date, a flag where a number
+is zero, interactions,
 the list of Predictors, class balance and each model's preparation in that order. Each stage
 starts with the columns and choices from the stages before it. The last stage compares models and
 their settings.
@@ -84,26 +85,33 @@ Changing the data or a setting shared by all stages starts it from the beginning
 
 ## What it assumes, and how the Toolbox checks
 
-Two stand-ins compare how to prepare the columns before the last stage fits the models
-under consideration: one for tree models and one for the rest. For tree models, it is
-histogram gradient boosting with 100 trees of maximum depth 6. For the others, it is the
-explanatory model for the Target type, such as OLS for a number Target or Poisson for a
-count. Both use the same sample of up to 50,000 Training rows and all Validation rows. Each
-stand-in picks options for its own group of models. Two choices are the exceptions. Each
-Family, such as the linear models or the forests, chooses its Predictor list from its own models'
-fits, and each model that has a preparation to choose picks it by its own fits (see the next
-section).
+Two stand-ins compare how to prepare the columns before the last stage fits the models under
+consideration: one for tree models and one for the rest. For tree models, it is histogram gradient
+boosting with 100 trees of maximum depth 6. For the others, it is the explanatory model for the
+Target type, such as OLS for a number Target or Poisson for a count. Both use the same sample of up
+to 50,000 Training rows and all Validation rows. To try the flags that say where a number is zero,
+they read every Training row instead. Each stand-in picks options for its own group of models. Two
+choices are the exceptions. Each Family, such as the linear models or the forests, chooses its
+Predictor list from its own models' fits, and each model that has a preparation to choose picks it
+by its own fits (see the next section).
 
 ## Its effect size, and how to read it
 
 A scored option has a Validation loss and an interval for that loss. A smaller loss
-means better predictions by the measure used for the Target. The Predictor list and the
-preparation need more: another option replaces today's only where a paired interval shows it
+means better predictions by the measure used for the Target. The zero flags, the Predictor list and
+the preparation need more: another option replaces today's only where a paired interval shows it
 better. In every other stage, the smaller estimate wins even when the intervals overlap. For
 example, if the tree stand-in has losses of 0.82 with the median fill and 0.91 with
 the mean fill, the search carries the median fill forward for tree models. The search
 warns and skips an option it cannot score. If none can be scored, the stage adds no
 choice for that stand-in.
+
+The zero flags stage asks whether zero is a case of its own, such as no orders at all, which a
+straight line through the other values misses. `on` gives a model a flag beside each number column
+that has at least 20 zeros and 20 other values in Training: `orders_is_zero` is 1 where `orders` is
+zero, and 0 elsewhere, also where `orders` is missing. The number itself stays. No flag is made for a
+column of two values, or where the dataset holds the same flag already. `off`, the numbers alone,
+stays unless a paired interval shows `on` better.
 
 The predictors stage chooses the list of Predictors, and asks for more evidence. It
 tries these lists, each under the name the Report uses:
@@ -172,7 +180,9 @@ There are two:
   first, such as a log, which draws in its long tail. The models that scale do so after that.
 
 The power is Box–Cox where every Training value is above zero and Yeo–Johnson elsewhere, at the
-setting that fits the Training values best (see "Box–Cox" and "Yeo–Johnson"). Elastic net's folds,
+setting that fits every Training value best (see "Box–Cox" and "Yeo–Johnson"). A column no power can
+be fitted to stays as it is, and the run log gives the reason. So does a column prepare transformed,
+where you offer both. Elastic net's folds,
 which choose its penalty, all share that one power, learned on the Training rows without the Target,
 as they share its scaling. Only a column of the Clean dataset is straightened, never a 0/1 number or
 a Predictor explore made.

@@ -65,6 +65,8 @@ NEIGHBOUR_STAGE = "knn_predictors"
 # The stage that gives each Family one Predictor list, after every other: its trials name the
 # models fitted, its choices and comparisons the Family. It makes no fit.
 FAMILY_STAGE = "family_predictors"
+# The stages where a model compares its Predictor lists.
+LIST_STAGES = (PREDICTORS_STAGE, NEIGHBOUR_STAGE)
 # The Predictor list only a pin has a model read, which no stage tries: the Markov blanket the
 # Run plan found for the Target.
 PINNED_LIST = "blanket"
@@ -361,14 +363,15 @@ def run_search(branch: SearchRows, moves: Sequence[OfferedMove], record: Record,
     offered, fitted and chosen, and why, to `record`.
 
     The stand-ins try the moves in order, each at its choices so far, on the same Training
-    sample and all Validation rows. The smallest Validation loss wins, even when the intervals
-    overlap, but for a move with a `kept_option` and a way to `compare`: there a stand-in keeps
-    that option unless the one with the smallest loss is shown better, by a paired interval of
-    the gain that lies wholly above 0. It is compared once for each stand-in where another
-    option has the smallest loss. Without a score for the option kept or a finite paired
-    interval, the smallest loss wins with a warning. A fit can return a ScoreRefusal or None
-    when it cannot be scored. When none of a stand-in's options has a score and interval, it
-    makes no choice there. Ties keep the earlier option.
+    sample and all Validation rows, but for a move that reads every Training row. The smallest
+    Validation loss wins, even when the intervals overlap, but for a move with a `kept_option`
+    and a way to `compare`: there a stand-in keeps that option unless the one with the smallest
+    loss is shown better, by a paired interval of the gain that lies wholly above 0. It is
+    compared once for each stand-in where another option has the smallest loss. Without a score
+    for the option kept or a finite paired interval, a Predictor list with the smallest loss
+    wins with a warning, and any other move keeps its option. A fit can return a ScoreRefusal or
+    None when it cannot be scored. When none of a stand-in's options has a score and interval,
+    it makes no choice there. Ties keep the earlier option.
 
     Every unpinned model then takes its stand-in's choices, and the search's own steps follow
     (`OwnSteps`):
@@ -457,6 +460,9 @@ def _choose_stages(branch: SearchRows, moves: Sequence[OfferedMove], sitting: _S
         if offered.move.by_model:
             continue
         name, options = offered.move.name, list(offered.options)
+        if not options and offered.move.is_silent_when_idle:
+            continue
+        every_row = offered.move.reads_every_row
         own_options = {stand_in: options if offered.options_at is None
                        else offered.options_at(choices[stand_in].copy())
                        for stand_in in stand_ins}
@@ -467,12 +473,15 @@ def _choose_stages(branch: SearchRows, moves: Sequence[OfferedMove], sitting: _S
                 rule["choice"] = f"paired with {offered.move.kept_option}"
             if offered.options_at is not None:
                 rule["lists"] = own_options
+            if every_row:
+                rule["rows"] = "every Training row"
             fingerprint = _fingerprint_after(
                 fingerprint, name, options=options, inputs=stage_inputs.get(name),
                 stand_ins=stand_ins, **rule)
         if not options:
             continue
-        stage = _Stage(name=name, of=offered, options=options, training=training,
+        stage = _Stage(name=name, of=offered, options=options,
+                       training=branch.training if every_row else training,
                        validation=branch.validation, measure=loss_name_of(branch.target_type))
         chosen = _stage_choices(stage, stand_ins, choices, sitting, fingerprint, own_options)
         for stand_in, option in chosen.items():
@@ -698,7 +707,7 @@ def _stage_result(
             shown_better[comparison.stand_in] = comparison.alternative
         else:
             chosen[comparison.stand_in] = comparison.current
-    if stage.of.move.by_model:
+    if stage.of.move.kept_option is not None and not stage.of.move.replaces_list:
         # Only an interval changes it, so a model whose fits can't be compared keeps it too.
         chosen = {model: shown_better.get(model, stage.of.move.kept_option)
                   for model in stand_ins}
@@ -709,10 +718,11 @@ def _stage_result(
 
 def _record_stage(record: Record, stage: _Stage, result: SearchStageResult,
                   own_options: dict[str, list[str]]) -> None:
-    """Add what `stage` offered, each fit asked for and each choice to the `record`."""
+    """Add what `stage` offered, with how many Training rows its fits read, each fit asked for
+    and each choice to the `record`."""
     for option in stage.options:
         record.add(OFFER, stage.name, "", option, score=stage.of.scores.get(option),
-                   reason=stage.of.reason)
+                   reason=stage.of.reason, rows_read=len(stage.training))
     trials = {(trial.stand_in, trial.option): trial for trial in result.trials}
     unscored = {(tried.stand_in, tried.option): tried for tried in result.unscored}
     for model, asked in own_options.items():
