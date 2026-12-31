@@ -2502,6 +2502,8 @@ def by_identifier(text: str, identifiers: dict[str, str]) -> str:
         text = re.sub(rf'"number": {number}\b', f'"number": "{model}"', text)
         # A leaderboard holds the number after the identifier.
         text = text.replace(f",{model},{number},", f",{model},,")
+        # The kept predictions name each model's column by its fit's number.
+        text = re.sub(rf"\bfit-{number}(?!\d)", f"fit-{model}", text)
     return " ".join(text.split())
 
 

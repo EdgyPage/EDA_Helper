@@ -32,8 +32,8 @@ from .steps_explore_search_families import (
     _add_choice_reasons, _family_lists_of, _stages_with_choices,
 )
 from .steps_explore_search_fits import (
-    _SearchRows, _loss_of, _loss_on_every_unit, _seed_plain_losses, _validation_keys,
-    _with_duplicates_grouped,
+    _SearchRows, _loss_of, _loss_on_every_unit, _predictions_at, _ranking_keys_at,
+    _seed_plain_losses, _with_duplicates_grouped,
 )
 from .steps_explore_search_lists import _shortened
 from .steps_explore_search_moves import _screen_lists_of
@@ -271,9 +271,10 @@ def _losses_by_model(rows: ModelRows, positions: np.ndarray, fits: list[FittedMo
     for fit in fits:
         if fit.row in (BASELINE_ROW, *NOT_COMPARED_ROWS):
             continue
-        keys = _validation_keys(rows, positions, [fit])
-        if isinstance(keys, ScoreRefusal):
+        predicted = _predictions_at(rows, positions, [fit])
+        if isinstance(predicted, ScoreRefusal):
             continue
+        keys = _ranking_keys_at(rows, positions, predicted)
         # A score that isn't finite is the worst, and round 3 can't compare it.
         loss = float(np.nan_to_num(_loss_on_every_unit(rows, positions, keys), nan=np.inf))
         losses.setdefault(fit.row, []).append((loss, fit))

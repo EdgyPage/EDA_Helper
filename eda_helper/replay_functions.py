@@ -2181,6 +2181,109 @@ def scores_with_intervals_of(measure: Callable[[np.ndarray], dict[str, np.ndarra
     return scores
 
 
+# --- The counts and sums behind the scores ----------------------------------------------------
+
+
+def raw_statistics_of(rows: dict[str, object], predictions: np.ndarray, *, parts: list[str]
+                      ) -> dict[str, dict[str, object]]:
+    """The counts and sums behind the scores on each of `parts`: how many `rows` were scored,
+    with their summed weight where they have one, and the same totals twice, `raw`, each row
+    counted once, and `weighted` by the rows' weights, None where they have none
+    (`raw_totals_of`)."""
+    found = {}
+    for part, at in scored_parts_of(rows, parts).items():
+        once = raw_totals_of(rows, predictions[at], at, np.ones(len(at)))
+        counted, weighted = {"scored": len(at)}, None
+        if rows["weight"] is not None:
+            counted["scored_weight"] = float(rows["weight"][at].sum())
+            weighted = raw_totals_of(rows, predictions[at], at, rows["weight"][at])
+        found[part] = {"rows": counted, "raw": once, "weighted": weighted}
+    return found
+
+
+def raw_totals_of(rows: dict[str, object], predicted: np.ndarray, at: np.ndarray,
+                  weights: np.ndarray) -> dict[str, object]:
+    """The totals of the rows `at`, each counted by its weight.
+
+    - Of a number: the summed `error` (actual less predicted), `absolute_error` and
+      `squared_error`, the actual values' mean (`mean_actual`), and their summed squared
+      distances from it (`variation`).
+    - Of classes: `matrix`, a line for each actual class of how many rows were predicted as
+      each, a chance of yes of 0.5 or more being a yes; and the summed `log_loss` and
+      `squared_error` of the chances."""
+    actual = rows["target"][at]
+    if not rows["classes"]:
+        error, mean = actual - predicted, np.average(actual, weights=weights)
+        return {"error": float(weights @ error),
+                "absolute_error": float(weights @ np.abs(error)),
+                "squared_error": float(weights @ error ** 2), "mean_actual": float(mean),
+                "variation": float(weights @ (actual - mean) ** 2)}
+    places = actual.astype(int)
+    names = range(len(rows["classes"]))
+    if rows["target_type"] == "boolean":
+        decided, squared = (predicted >= 0.5).astype(int), (actual - predicted) ** 2
+        chances = np.column_stack([1 - predicted, predicted])
+    else:
+        decided, chances = np.argmax(predicted, axis=1), predicted
+        squared = ((chances - np.eye(len(names))[places]) ** 2).sum(axis=1)
+    matrix = np.zeros((len(names), len(names)))
+    np.add.at(matrix, (places, decided), weights)
+    return {"matrix": matrix.tolist(),
+            "log_loss": float(weights @ _log_losses_of(chances, places)),
+            "squared_error": float(weights @ squared)}
+
+
+def raw_differences_of(published: dict[str, dict[str, object]],
+                       again: dict[str, dict[str, object]], tolerance: float = 1e-6
+                       ) -> list[str]:
+    """A sentence for each count or sum that differs from the `published` one by more than
+    `tolerance`, a share of it. The summed error can be near 0, so its difference is a share of
+    the summed absolute error, and the mean's a share of the actual values' spread. A count that
+    only one of the two holds, such as the rows left out, isn't compared."""
+    named = {"scored": "the number of rows scored", "scored_weight": "their summed weight",
+             "error": "the summed error", "absolute_error": "the summed absolute error",
+             "squared_error": "the summed squared error",
+             "mean_actual": "the mean actual value",
+             "variation": "the summed squared distance of the actual values from their mean",
+             "matrix": "the rows of each actual class by predicted class",
+             "log_loss": "the summed log loss"}
+    counted = {"rows": "", "raw": ", each row counted once,",
+               "weighted": ", each row counted by its weight,"}
+    sentences = []
+    for part, held in published.items():
+        if part not in again:
+            sentences.append(f"The counts behind the {part.capitalize()} scores couldn't be "
+                             "worked out again.")
+            continue
+        for kind in ("rows", "raw", "weighted"):
+            totals, found = held[kind], again[part][kind]
+            if totals is None or found is None:
+                continue
+            # The rows left out are counted by reason, which only the run's log knows.
+            for name in [name for name in totals if name in found and name != "excluded"]:
+                size = 0
+                if name == "error":
+                    size = totals["absolute_error"]
+                elif name == "mean_actual":
+                    size = math.sqrt(totals["variation"])
+                if not np.allclose(found[name], totals[name], rtol=tolerance,
+                                   atol=max(tolerance * size, 1e-9)):
+                    sentences.append(f"On {part.capitalize()}, {named[name]} "
+                                     f"({name}){counted[kind]} is {found[name]} here and was "
+                                     f"published as {totals[name]}.")
+    return sentences
+
+
+def compare_raw_statistics(rows: dict[str, object], predictions: np.ndarray,
+                           published: dict[str, dict[str, object]], differences: list[str]
+                           ) -> None:
+    """Work out the counts and sums behind the scores again, and tell of each that differs from
+    the `published` ones."""
+    again = raw_statistics_of(rows, predictions, parts=list(published))
+    for sentence in raw_differences_of(published, again):
+        tell(differences, sentence)
+
+
 # --- The verdict ------------------------------------------------------------------------------
 
 

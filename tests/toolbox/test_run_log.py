@@ -861,7 +861,7 @@ def test_a_model_has_one_identifier_in_the_log_its_card_the_leaderboard_and_its_
         walk: Logged) -> None:
     cards = walk.cards()
     named = {row.model for row in standing_rows(walk.rows)
-             if row.model and row.action != "model_tried"}
+             if row.model and row.action not in ("model_tried", "statistics_kept")}
     assert named == set(cards)
     assert {name: card["model_id"] for name, card in cards.items()} == {
         name: name for name in cards}

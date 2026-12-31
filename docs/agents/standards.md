@@ -562,6 +562,9 @@ it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 | Where a number column is zero, as the flag a model reads | `suite_transforms.zero_flag_of` (0.7's 06) |
 | Adding zero flags to the rows a model reads, for the search, a Model card and a later step | `model_cards.with_zero_flags` (0.7's 06) |
 | The transforms a person asks prepare for, as Proposals | `suite_transforms.asked_transform_proposals` (0.7's 06) |
+| The counts, sums and measures of a model's predictions, of parts pooled, of two models paired, and of a set as it served | `raw_statistics.statistics_of`, `raw_statistics.pooled_statistics_of`, `raw_statistics.paired_statistics_of`, `raw_statistics.served_statistics_of` (0.7's 31) |
+| What the log holds of a fit's statistics on a part | `steps_explore_model_statistics.fit_statistics_of` (0.7's 31) |
+| A run's raw statistics and kept predictions, read back | `statistics.statistics_of`, `statistics.kept_predictions_of`, in `run_log` (0.7's 31) |
 
 A new recurring task gets a row here and its function in the Toolbox, in the same change.
 Before writing a helper, look here: "use the table's function" is a finding.

@@ -330,7 +330,8 @@ class ModelRows:
     as its codes into `levels`, after pooling. `part` is each row's part of the Split (0
     Training, 1 Validation, 2 Confirmation), or -1 for a row missing the Target, a Predictor
     or its Unit, or marked to be left out, which no model reads; `counts` says how many each
-    part left out, and why. `units` is each row's Unit as a code, numbered as
+    part left out, and why, and `no_target` how many of its rows not marked miss the Target, by
+    part. `units` is each row's Unit as a code, numbered as
     `intervals.unit_codes_of` numbers them, or None when there is no Unit key (each row is
     then its own Unit). `pooled` lists each level pooled, and `sample` is the stated sample of
     the complete Training rows the sampled fits read. `quantile_sample` is the sample
@@ -380,6 +381,7 @@ class ModelRows:
     graph_regression: FittedModel | None = None
     graph_version: str | None = None
     reduce_neighbours: bool = False
+    no_target: dict[str, int] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -599,6 +601,7 @@ def model_rows_of(columns: Mapping[str, pd.Series], target: str, target_type: st
     for name in names:
         complete &= ~_missing_rows_of(after_fills.columns[name])
     part = np.where(complete & ~marked, part_codes, -1).astype(np.int8)
+    no_target = np.bincount(part_codes[np.isnan(values) & ~marked], minlength=len(PARTS))
     training = part == TRAINING
     _check_training_rows(int(training.sum()), target)
     after_fills, unvarying = _without_unvarying_indicators(after_fills, training)
@@ -618,6 +621,7 @@ def model_rows_of(columns: Mapping[str, pd.Series], target: str, target_type: st
                      fill_rows=_fill_rows_of(columns, after_fills.fills, part),
                      unvarying_indicators=unvarying,
                      left_out_column=left_out, weights=row_weights, generated=generated,
+                     no_target=dict(zip(PARTS, no_target.tolist(), strict=True)),
                      settings={model: dict(values) for model, values in settings.items()
                                if model != SAMPLE_ROWS_SETTING.name})
 

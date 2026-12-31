@@ -15,7 +15,8 @@ A recipe holds `version`; `model`, its name; `steps`, in order, each a `function
 `parameters` and, where this model's reason isn't every model's, a `note` that opens the step's
 comment, with `of_linked` true where it reads or makes columns of another dataset than the
 Target's; `published`, each score as its `part`, `class` (only where it is one class's),
-`measure` and `value`; and `versions`, the software the run used. The recipe of a run's
+`measure` and `value`; `raw_statistics`, the counts and sums behind a model's, by part, {} from
+an older log; and `versions`, the software the run used. The recipe of a run's
 estimates, of effects or of experiment, holds `about` too: what the script `makes`, what it is
 `given`, what each of its `parts` is and what it leaves out (`not_covered`). Its numbers'
 `class` says what each is about. One of a run of forecast, periods or describe has in `about`
@@ -508,6 +509,10 @@ STEPS = {step.function.__name__: step for step in (
     _Step(function=functions.predict_same_risk, reads="rows", gives="predictions",
           why="Give every row the same risk. This is the baseline: it reads no Predictor, so "
               "it can't say whose event comes first."),
+    _Step(function=functions.compare_raw_statistics,
+          reads="rows, predictions, RAW_STATISTICS, differences", gives="",
+          why="Count the rows predicted right and wrong, or add up the errors, and compare "
+              "them with what the run counted. The scores below are made of these."),
     _Step(function=functions.score_number_target, reads="rows, predictions", gives="scores",
           why=_SCORE_PARTS),
     _Step(function=functions.score_classes, reads="rows, predictions", gives="scores",
@@ -758,7 +763,7 @@ VERSIONS = {versions}
 PACKAGES = {packages}
 {about_published}
 PUBLISHED = {published}
-
+{raw_statistics}
 
 def run_and_compare(make_again: Callable[[Path, Path, list[str]],
                                          dict[str, dict[str, dict[str, float]]]],
@@ -819,6 +824,13 @@ _TABLES_COMPARED = """
         tables = table_differences_of(here.with_name({folder}), packet / {packet_folder})
         apart += tables
         verdict = verdict_with_tables(verdict, tables)"""
+# The counts and sums behind a model's scores, where the run's log has them.
+_RAW_STATISTICS = """\
+# The counts and sums behind those scores, by part. `raw_totals_of`, below, says what each of
+# `raw` and `weighted` is, and the packet's run-log-actions.csv what each of `rows` is, under
+# statistics_kept. Of `rows`, only `scored` and `scored_weight` are compared.
+RAW_STATISTICS = {raw_statistics}
+"""
 # The comment above what a run published: a model's scores, and a run's estimates.
 _ABOUT_SCORES = """\
 # What the run published, by part of the Split, then by class: "" is the whole Target. A score's
@@ -925,8 +937,9 @@ def _script_text_of(recipe: dict[str, object], module: str, copied: list[_Copied
     return _SCRIPT.format(
         opening=opening, does=does, returned=STEPS[recipe["steps"][-1]["function"]].gives,
         steps=_steps_text_of(recipe["steps"]),
-        functions_import=_import_text_of(module, ["ROWS_FILE",
-                                                  *sorted({*names, "run_and_compare"})]))
+        functions_import=_import_text_of(module, [
+            *(["RAW_STATISTICS"] if recipe.get("raw_statistics") else []), "ROWS_FILE",
+            *sorted({*names, "run_and_compare"})]))
 
 
 def listed(items: Iterable[str]) -> str:
@@ -962,7 +975,12 @@ def _functions_text_of(recipe: dict[str, object], copied: list[_Copied]) -> str:
         about_published = _ABOUT_SCORES.format(score_functions=joined_as_list(says_what))
         noun = ""
     reads_newer_rows = about.get("reads_newer_rows", False)
+    raw_statistics = ""
+    if recipe.get("raw_statistics"):
+        raw_statistics = _RAW_STATISTICS.format(
+            raw_statistics=_literal_of(recipe["raw_statistics"], 0))
     return _FUNCTIONS.format(
+        raw_statistics=raw_statistics,
         newer_weeks=", newer_weeks=newer_weeks_said()" if reads_newer_rows else "",
         about_published=about_published, noun=noun, tables=tables,
         study_named=_STUDY_AMONG_FILES if reads_newer_rows else _STUDY_NAMED,

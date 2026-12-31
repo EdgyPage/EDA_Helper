@@ -35,8 +35,8 @@ from .segments import (
 )
 from .steps_explore import (
     MODELS_PROFILE, SEED, SEGMENTS_PROFILE,
-    YEARS_TO_TEST_PERSISTENCE, _for_each_target, _interval_of, _profile_of, _table_artifact,
-    _targets_of, _whose_of,
+    YEARS_TO_TEST_PERSISTENCE, _branch_of, _for_each_target, _interval_of, _profile_of,
+    _table_artifact, _targets_of, _whose_of,
 )
 from .steps_explore_dataset import _persistence_profile
 from .steps_explore_model_rows import (
@@ -57,7 +57,9 @@ from .steps_explore_model_intervals import (
 from .steps_explore_model_leaderboards import _mapped_model_names_of
 from .steps_explore_model_replay import _rows_and_fits_again_of
 from .steps_explore_model_rows import _filled_n_sentence_of
+from .steps_explore_model_statistics import add_confirmation_statistics
 from .steps_explore_run_log import log_confirmation
+from .steps_explore_run_log_search import cards_of
 from .steps_explore_segments import (
     _PartRows, _View, _class_views_of, _compared_predictions_of,
     _found_segments_of, _leads_artifact, _models_in_fit_order, _part_rows_of,
@@ -184,13 +186,13 @@ def _confirmation_of(inputs: StepInputs, target: str, *, saved: FitCheckpoints |
     met = [{"chosen_fits": len(scored), "K": max(1, len(rows.classes))}]
     segment_profile, parts = _segment_parts_of(inputs, profile, rows, held_out)
     grouping = segment_profile["grouping"]
-    validation_scores = artifact_of(inputs.earlier["models"],
-                                     artifact_id_of("table:model-scores", target)).data
     later_views = {view.label: view for view in _later_views_of(rows, scores)}
     validation_predictions = _compared_predictions_of(fits, rows, parts[0].positions)
     result.artifacts.append(_coverage_of(inputs, rows, held_out, scores,
                                          validation_predictions, parts))
     add_result(result, _cost_check_of(inputs, profile, fits, rows, held_out, scores))
+    add_confirmation_statistics(inputs, profile, _branch_of(profile), held_out, scores,
+                                cards_of(inputs.earlier["models"]), result)
     segment_rules, no_positions = {}, np.empty(0, dtype=np.intp)
     views = _views_from_predictions_of(rows, parts[0].positions, validation_predictions)
     for view in inner_parts(target, f"{_segments_part(rows)} again", views):
@@ -210,8 +212,7 @@ def _confirmation_of(inputs: StepInputs, target: str, *, saved: FitCheckpoints |
     if not unavailable:
         reformable = _winner_reformed_segments_of(parts[1], segment_rules, grouping)
         result.artifacts.extend(_winner_artifacts_of(
-            inputs, rows, scores, boards, validation_scores, validation_predictions, parts,
-            reformable))
+            inputs, rows, scores, boards, validation_predictions, parts, reformable))
     return replace(result, sizes=gathered_sizes(met))
 
 
@@ -374,12 +375,14 @@ def _confirmation_candidates_of(inputs: StepInputs, rows: ModelRows, fits: Model
 
 
 def _winner_artifacts_of(inputs: StepInputs, rows: ModelRows, scores: ModelScores,
-                         boards: list[pd.DataFrame], validation_scores: pd.DataFrame,
+                         boards: list[pd.DataFrame],
                          validation: dict[str, np.ndarray],
                          parts: tuple[_PartRows, _PartRows], segments: Iterator[Segment]
                          ) -> list[ArtifactData]:
     """The three graph tables and the observed facts for Report warnings."""
     names = _mapped_model_names_of(scores, boards)
+    validation_scores = artifact_of(inputs.earlier["models"],
+                                    artifact_id_of("table:model-scores", rows.target)).data
     model_profile = artifact_of(inputs.earlier["models"],
                                 artifact_id_of(MODELS_PROFILE, rows.target)).data
     first = _scored_part_of(rows, parts[0], validation, names, _ranking_draws_of(model_profile))

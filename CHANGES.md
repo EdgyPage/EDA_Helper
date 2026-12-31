@@ -61,6 +61,18 @@ comes first. The version is the one `eda_helper/version.txt` names.
   loss on Training beside its loss on Validation. `stands` is false for a fit that
   the run's models no longer use since you changed the run. A fit that checks a new feature names
   the feature.
+- **The run log holds the counts and sums behind each score,** in the new row `statistics_kept`: for
+  every fit, on each part it was scored on, how many rows counted and why others didn't, the table
+  of actual by predicted classes or the summed errors, raw and weighted, and each measure or why it
+  has none. The set of fits that serves the rows has its own. `run_log.statistics_of` reads them. No
+  published score or interval changes. The baseline now has a Training and a Validation loss in the
+  register too.
+- **The Data packet holds the predictions of each model that has a Model card,** row by row, for
+  Validation in `packet/table/kept-predictions-<target>.csv` and for Confirmation in
+  `packet/table/confirmation-kept-predictions-<target>.csv`. `run_log.kept_predictions_of` reads
+  both. The column `fit-8` is the model in the files named `model-8`.
+  They hold rows of your data, so keep them local.
+- **A Replay script works out those counts and sums again,** and names each that differs.
 - **The older names still work.** `run.model()` takes the model and its Predictors as before,
   not the number, and `run.build_scripts()` takes a number or the identifier. A run from
   before 0.7 keeps its names, and its models and scripts still open.

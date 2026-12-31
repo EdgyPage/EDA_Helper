@@ -39,7 +39,7 @@ import numpy as np
 
 from .branch import Branch
 from .checkpoints import CHECKPOINTS_FOLDER, fingerprint_of, rows_fingerprint
-from .clean_dataset import PARTS, TRAINING
+from .clean_dataset import PARTS, TRAINING, VALIDATION
 from .missing_data import Fill
 from .paths import toolbox_version
 from .records import Sample
@@ -143,9 +143,10 @@ class _FitNumbers:
     """The fits of one run by number, read from its FITS_FILE and added to it; in memory alone
     without a `run_folder`. `fits` holds what is known of each, in order: its `fit` (the
     number), `target`, `branch`, `segment_rule`, `predicts` (the column it predicts), `model`,
-    `purpose`, `predictors`, `settings`, `hash`, `sample`, `rows`, `scores` and `reason` (why it
-    failed). `branch` is the one searched now, `reused_number` the number a fit made
-    again keeps, and `latest_number` that of the fit begun last."""
+    `purpose`, `predictors`, `settings`, `hash`, `sample`, `rows`, `scores`, `statistics` (the
+    raw ones behind the scores, by part) and `reason` (why it failed). `branch` is the one
+    searched now, `reused_number` the number a fit made again keeps, and `latest_number` that
+    of the fit begun last."""
 
     def __init__(self, run_folder: Path | None) -> None:
         self.file = None if run_folder is None else run_folder / FITS_FILE
@@ -299,7 +300,7 @@ def begin(model: str, predicts: str, predictors: Sequence[str], settings: Mappin
         "target": branch.target, "branch": branch.identifier, "segment_rule": branch.rule,
         "predicts": predicts, "model": model, "purpose": purpose,
         "predictors": list(predictors), "settings": dict(settings), "hash": design,
-        "sample": sample, "rows": sample["size"], "scores": {},
+        "sample": sample, "rows": sample["size"], "scores": {}, "statistics": {},
         "reason": ""})
     numbers.latest_number = number
     ask_again(number)
@@ -363,21 +364,34 @@ def record_failure(number: int | None, reason: str) -> None:
 
 
 def record_loss(number: int | None, loss: float, interval: tuple[float, float],
-                training_loss: Callable[[], float | None]) -> None:
-    """Keep the Validation `loss` the search measured of the fit `number`, with its
-    `interval`, and its `training_loss`, worked out once for each fit; None where it has
-    none."""
+                statistics: Callable[[], dict[str, object]],
+                on_training: Callable[[], tuple[float, dict[str, object]] | None]) -> None:
+    """Keep the Validation `loss` the search measured of the fit `number`, with its `interval`
+    and the raw `statistics` behind it, and its loss and statistics `on_training`, worked out
+    once for each fit; None where it has none."""
     numbers = _numbers.get()
     if numbers is None or number is None:
         return
     scores = {"validation loss": float(loss), "validation loss low": float(interval[0]),
               "validation loss high": float(interval[1])}
-    on_training = numbers.fits[number - 1]["scores"].get(TRAINING_LOSS)
-    if on_training is None:
-        on_training = training_loss()
-    if on_training is not None:
-        scores[TRAINING_LOSS] = float(on_training)
-    numbers.learn(number, scores=scores)
+    known = numbers.fits[number - 1]
+    kept = {VALIDATION: statistics()}
+    if TRAINING_LOSS in known["scores"]:
+        scores[TRAINING_LOSS] = known["scores"][TRAINING_LOSS]
+        kept[TRAINING] = known["statistics"][TRAINING]
+    else:
+        found = on_training()
+        if found is not None:
+            scores[TRAINING_LOSS], kept[TRAINING] = float(found[0]), found[1]
+    numbers.learn(number, scores=scores, statistics=kept)
+
+
+def lacks_loss(number: int | None) -> bool:
+    """Whether the fit `number` is kept here and no Validation loss of it is."""
+    numbers = _numbers.get()
+    if numbers is None or number is None:
+        return False
+    return VALIDATION not in numbers.fits[number - 1].get("statistics", {})
 
 
 def fits_of(target: str) -> list[dict[str, object]]:

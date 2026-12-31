@@ -154,15 +154,21 @@ before you share it.
 _HELD_BY_EXPLORE = """\
 It holds the Proposals and your answers, the checks and the plan before the search, what the
 models read, the search's choices, each fit tried, by its number, and each model fitted,
-scored, kept, dropped or picked. It holds the search step by step too: each branch, each option
-offered, refused, scored or taken, with why, and the set of fits that is each Target's answer.
-It doesn't hold what the steps on tests, Segments and Leads
-chose. A column that prepare left out isn't in the Clean dataset: the prepare run's own log says
-who left it out. `model-register.csv` holds one row for each fit, made from the log: its full
-name, what it read, its scores and whether the run kept it. Its columns are the parameters of
-`model_tried`, but `number` is the log's `fit`, `model` its `row` and `rows` its `rows_read`;
-`kept` is true for a fit that has a Model card, `sets` names each set of fits it is in, and
-`stands` is false for a fit that the run's models no longer use since you changed the run."""
+scored, kept, dropped or picked. It holds the counts and sums behind each fit's scores. It
+holds the search step by step too: each branch, each option offered, refused, scored or taken,
+with why, and the set of fits that is each Target's answer. It doesn't hold what the steps on
+tests, Segments and Leads chose. A column that prepare left out isn't in the Clean dataset: the
+prepare run's own log says who left it out. `model-register.csv` holds one row for each fit,
+made from the log: its full name, what it read, its scores and whether the run kept it. Its
+columns are the parameters of `model_tried`, but `number` is the log's `fit`, `model` its `row`
+and `rows` its `rows_read`; `kept` is true for a fit that has a Model card, `sets` names each
+set of fits it is in, and `stands` is false for a fit that the run's models no longer use since
+you changed the run.
+
+**Two kinds of table beside the log do hold your data, row by row:**
+`table/kept-predictions-<target>.csv` and `table/confirmation-kept-predictions-<target>.csv`
+have each row's actual value and what the kept models predicted for it. Leave them out of a
+packet that goes to anyone who mustn't see the data."""
 _HELD_BY_PREPARE = """\
 It holds the Proposals and your answers, the type each column was read as, what each Cleaning
 script changed, each column made and what it was made from, each column left out, how many rows
@@ -658,6 +664,74 @@ ACTIONS: dict[str, Action] = {
         columns=("target", "model", "evidence"), parameters={
             "part": "the part of the Split",
             "scores": "each score with its interval's ends, by its measure, at every digit"}),
+    "statistics_kept": Action(
+        meaning="The counts and sums behind a score were kept: a row for each fit on each part "
+                "of the Split it was scored on, and for each set of fits, all it served and "
+                "then each branch that served. A search has one branch today, so those two "
+                "rows of a set differ only in route. A fit that has a Model card has its "
+                "predictions in the Data packet's kept-predictions tables. Any other fit's "
+                "aren't kept: its own row, model_tried, says how to fit it again.",
+        columns=("target",), parameters={
+            "fit": "the fit's number; empty for a set",
+            "set": "the set's id; empty for a fit",
+            "part": "the part of the Split",
+            "population": "which rows were scored: those of the branch with this id",
+            "route": "for a set, the id of the branch that served the rows counted here; empty "
+                     "where all that the set served are counted, and for a fit",
+            "policy": "how a chance becomes a class: its name; the threshold on the chance of "
+                      "yes, and at_threshold, the class of a chance equal to it; and the "
+                      "stated costs, by actual class and then decided class, in cost_units. "
+                      "With costs and no threshold, a row gets the class with the least "
+                      "expected cost",
+            "rows": "counts of the part's rows. eligible: could be scored. scored: were. "
+                    "predicted: had a prediction. excluded: the rest, each under one reason. "
+                    "no_target: no known outcome. incomplete: no Unit, or no value in a column "
+                    "a model of this comparison needs. not_in_sample: left out of the random "
+                    "sample that was read to score the fit. no_prediction: the model gave "
+                    "none. scored_weight: the summed weight of the rows scored, empty where "
+                    "they have none",
+            "units": "how many Units the rows scored are of",
+            "raw": "the counts and sums, each row counted once. A sum is over the rows, where "
+                   "measures has the mean of the same thing: log_loss of log_loss, and brier "
+                   "(of classes) or mean_squared_error (of a number) of squared_error. For "
+                   "classes: matrix, a list for each actual class of how many rows were "
+                   "predicted as each; the summed "
+                   "log_loss and squared_error of the chances; and, with costs, the summed "
+                   "cost and cost_by_error, laid out as matrix. For a number: the summed "
+                   "error, actual less predicted, absolute_error and squared_error; "
+                   "mean_actual; and variation, the summed squared distances of the actual "
+                   "values from it",
+            "weighted": "the same with each row counted by its stratum weight; empty where the "
+                        "rows have none",
+            "measures": "each measure worked out from these rows, weighted where they are, by "
+                        "its name; empty where it has no value. What each is a share of is in "
+                        "rows and in raw, or weighted. For a number, a miss is the actual "
+                        "value less the predicted one, and its size leaves out the sign. bias: "
+                        "the median miss. mean_error: the mean miss, which can have the other "
+                        "sign. median_error: the median size of a miss. p90_error: the size "
+                        "that 90% of the misses are within. interval_coverage: the share of "
+                        "rows inside their prediction interval. For classes, prevalence: the "
+                        "share of rows of the class. recall: the share of those predicted as "
+                        "it. specificity: the share of the other rows not predicted as it. "
+                        "precision: the share of the rows predicted as it that are. f1: recall "
+                        "and precision in one number, their harmonic mean. balanced_accuracy: "
+                        "the mean recall of the classes. auc: how often a row of the class has "
+                        "a higher chance of it than a row of another, a tie counted as half. "
+                        "calibration: the share of rows of the class less its mean chance, so "
+                        "0 is best. brier: the mean squared miss of the chances. log_loss: the "
+                        "mean of minus the log of the chance given to the actual class. cost: "
+                        "the mean cost of a row",
+            "reasons": "why each measure without a value has none, by its name",
+            "interval": "what a measure's interval is worked out from, since its ends aren't "
+                        "kept here: whole Units drawn at random, resamples times, from this "
+                        "seed, at this confidence level. raw_statistics.statistics_of takes "
+                        "the three. The published scores' intervals are in model_scored",
+            "rows_hash": "a hash of the rows scored: the same for two fits scored on the same "
+                         "rows"},
+        may_fill={
+            "classes": "a Target of classes' own, in the order of matrix",
+            "positive": "a yes/no Target's positive class, which its rates are of",
+            "by_class": "each class's own measures, for a Target of several classes"}),
     "model_refused": Action(
         meaning="A check of k-nearest neighbours refused that model for a Target. The fit was "
                 "made, and was then left out of the scores, the ranking and the saved models. "

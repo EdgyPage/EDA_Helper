@@ -42,7 +42,7 @@ _SETTLED = {"accept": "accepted {what}{in_bulk} as it was made",
 _WHICH_CHOICE = ("proposal", "check", "part", "stage", "stand_in", "model", "family", "graph",
                  "node", "segment", "modifier_node", "modifier", "first_node", "second_node",
                  "branch", "set", "factor", "term", "search", "earlier", "later", "measure",
-                 "first", "second")
+                 "first", "second", "population", "route")
 WITHDRAWN = "choice_withdrawn"
 
 
@@ -313,9 +313,9 @@ def follow_model(rows: list[LogRow], model: str) -> list[LogRow]:
 
 
 def _may_be_about_fit(row: LogRow, number: int | None) -> bool:
-    """Whether `row` can be about the fit `number`: any row but a step of the search, or a set,
-    that doesn't name it."""
-    if row.action in SEARCH_STEPS:
+    """Whether `row` can be about the fit `number`: any row but a step of the search, a set or a
+    set's statistics, that doesn't name it."""
+    if row.action in (*SEARCH_STEPS, "statistics_kept"):
         return number is not None and row.parameters.get("fit") == number
     return row.action != "set_frozen" or number in row.parameters["fits"]
 
