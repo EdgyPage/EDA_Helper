@@ -594,3 +594,11 @@ The user, 2026-12-30: "Just run every row without the testing. The segmentation 
 - **A branch ends** at the first of these: its bar isn't met on its own Training rows, or it has under the fewest rows for a Segment or under 40 of the rarer outcome. No fixed limit on depth.
 - Pruning on Validation stays as it is (D55, D58). A split that passes its bar and hasn't yet paid on Validation still grows, since a crossed weekend shows only one level down.
 - **What it may cost:** 41 kept 132 of 204 second splits, 6 of 49 third and 1 of 13 deeper. Third and deeper levels have little to lose. A weak second split could be missed, and the failure log (D64) will show it.
+## D67 - Effects and splits each get their own way at a level (provisional)
+
+The user, 2026-12-30: "I almost want to mandate an effects only and split only branch at every level so they don't have to compete at any given level. Is this a valid approach? We'd need to make some sort of caching to catch effects by index so we don't remake every order of combination in every single branch. Almost like a dynamic programming augmentation to our recursive tree search."
+
+- **It is valid.** At each level one way takes every effect the rows support, and the other splits first. They are compared once, on Validation, when the tree is cut back.
+- **What is kept is found by its rows and what was already applied to them.** The effects are a set, so the order they came in makes no new entry. A part's own search from nothing depends on its rows alone, so every way that reaches those rows shares it. A part that starts from its parent's effects is an entry of its own.
+- **Not settled:** whether it catches more. 41 grew both ways with one ratio a branch, for +0.2 points (0.0 to 0.6) and more fits. 53 asks again with as many effects as asked for, and counts false finds, since two ways give luck two chances, and how often the same rows are reached.
+- If it isn't shown better, "every effect, then split" is the simpler rule, where that at least matches today's "whichever is worth more goes first".
