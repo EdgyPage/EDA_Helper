@@ -309,6 +309,19 @@ def read_split(path: Path, *, sources: list[str], clean_dataset: str | None, lef
     return split
 
 
+def keep_branch_rows(path: Path, split: dict[str, np.ndarray | None], *, sources: list[str],
+                     clean_dataset: str | None, branch_by: str, branch: int) -> None:
+    """Leave out of `split` each row that isn't of the model's own category, as the run did, so
+    that nothing is learned from it or scored on it. `branch_by` is the column of the Data
+    packet's file at `path` that numbers the category search each row is of, 0 for none, and
+    `branch` this model's. `sources` and `clean_dataset` are as `read_split` was given them."""
+    numbered = rows_file_columns_of(path, sources, clean_dataset, [], {branch_by: np.int64})
+    is_own = numbered[branch_by] == branch
+    split["left_out"] = split["left_out"] | ~is_own
+    for mark in ("is_read", "is_read_by_baseline"):
+        split[mark] = split[mark] & is_own
+
+
 def read_dataset_rows(path: Path, *, sources: list[str], clean_dataset: str | None,
                       left_out: bool, split_units: bool = False) -> dict[str, np.ndarray]:
     """Each row of a Clean dataset as its place in the Raw data (`source`, `row`), its `part` of

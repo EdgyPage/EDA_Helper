@@ -102,11 +102,12 @@ def card_html(card: ArtifactData, links: report.ReportLinks, target_type: str | 
     data = card.data
     data_file = packet_path_of(card, PACKET_FOLDER)[0]
     name = f"{model_row(str(data['model'])).title} ({data['predictor_set']})"
-    identifier = model_id_of(str(data["target"]), f"{data['model']} ({data['predictor_set']})")
+    identifier = _identifier_of(data)
     parts = [f"<p><b>{page.escaped_text(name)}</b>. Data packet: "
              f"{page.packet_link(data_file)}</p>", _numbered_html(data),
              f"<p>Its Target: {report.column_html(str(data['target']), links)}. "
              f"Its identifier: {life_link(identifier, identifier)}.</p>"]
+    parts.append(_category_html(data))
     if "not_saved" in data:
         parts.append(_not_saved_html(data, links))
     parts.append(_poor_chances_html(card, links))
@@ -158,6 +159,23 @@ def _numbered_html(data: dict[str, object]) -> str:
     return (f"<p>{named}. Its files and "
             "scripts are named by this number, and the Data packet's model-register.csv lists "
             "every model the run tried by its number.</p>")
+
+
+def _identifier_of(data: dict[str, object]) -> str:
+    """The card's model identifier, worked out for a card saved without one."""
+    if "model_id" in data:
+        return str(data["model_id"])
+    return model_id_of(str(data["target"]), f"{data['model']} ({data['predictor_set']})")
+
+
+def _category_html(data: dict[str, object]) -> str:
+    """Which rows alone the model is for, where it is of a category's own search; empty on any
+    other card."""
+    if "segment_rule" not in data:
+        return ""
+    return ("<p>It is the model of one category's own search: it was fitted on, and is only "
+            f"for, the rows where {page.escaped_text(data['segment_rule'])}. The all-rows "
+            "model serves these rows too, and the run doesn't choose between the two.</p>")
 
 
 def _poor_chances_html(card: ArtifactData, links: report.ReportLinks) -> str:

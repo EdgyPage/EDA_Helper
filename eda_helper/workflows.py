@@ -151,7 +151,7 @@ RUN_PLAN_READS = (*OBJECTIVE_READS, "inputs", "columns.grouping_columns",
 FIT_COUNT_READS = ("suite.search", "suite.rounds", "suite.budget", "suite.interaction_models",
                    "suite.add", "suite.only")
 # Every key a change to makes explore's Run plan again and no step before the models step.
-RUN_PLAN_OWN_READS = (*FIT_COUNT_READS, "suite.fit_weights")
+RUN_PLAN_OWN_READS = (*FIT_COUNT_READS, "suite.fit_weights", "suite.routing")
 EFFECTS_READS = ("effects.outcome_time_column", "effects.follow_up_days",
                  "effects.keyless_lag_days", "effects.search_time_limit_minutes",
                  "effects.notes")
@@ -276,7 +276,7 @@ EXPLORE = Workflow(
                     "suite.rounds", "suite.pin",
                     "suite.budget", "suite.fit_weights", "suite.interactions",
                     "suite.interaction_models",
-                    "suite.coverage", "combinations", "decisions"),
+                    "suite.coverage", "suite.routing", "combinations", "decisions"),
              decision=True,
              reuse_on_rejection=steps_explore_models.OPTIONAL_MODEL_PROPOSAL_PREFIXES),
         Step(function=steps_explore_segments.segments_and_leads,

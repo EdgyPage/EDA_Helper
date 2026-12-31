@@ -3316,7 +3316,9 @@ def compare_feature_on_validation(
 
     def measures(draws: np.ndarray) -> dict[str, np.ndarray]:
         score = keys(changed, draws)[:, 0]
-        return {"score": score, "gain": keys(original.plain, draws)[:, 0] - score}
+        # A draw where every row is of one class ranks neither fit, so it has no gain.
+        with np.errstate(invalid="ignore"):
+            return {"score": score, "gain": keys(original.plain, draws)[:, 0] - score}
 
     estimates = estimates_with_unit_intervals_of(measures, original.units, candidate.seed,
                                                  candidate.level)

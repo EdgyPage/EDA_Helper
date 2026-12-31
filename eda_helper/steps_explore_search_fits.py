@@ -504,6 +504,23 @@ def _ranking_keys_at(rows: ModelRows, positions: np.ndarray, predictions: list[n
     return keys
 
 
+def loss_of_predictions(rows: ModelRows, positions: np.ndarray, predicted: np.ndarray
+                        ) -> float | None:
+    """The leading ranking key (smaller better) of a model that predicts `predicted` for the
+    rows at `positions`, on those rows; None where it has none."""
+    if not len(positions) or chance_refusal_of(rows.target_type, predicted) is not None:
+        return None
+    measured = prediction_ranking_of(rows.values[positions], predicted,
+                                     _units_at(rows, positions), rows.target_type,
+                                     _weights_at(rows, positions))
+
+    def keys(counts: np.ndarray) -> dict[str, np.ndarray]:
+        return {"0": ranking_keys_of(measured(counts), rows.target_type)[:, 0]}
+
+    loss = _loss_on_every_unit(rows, positions, keys)
+    return loss if np.isfinite(loss) else None
+
+
 def _loss_on_every_unit(rows: ModelRows, positions: np.ndarray,
                         keys: Callable[[np.ndarray], dict[str, np.ndarray]], name: str = "0"
                         ) -> float:

@@ -203,12 +203,14 @@ class FittedModel:
         return copy.deepcopy(self._card)
 
 
-def model_path_of(target: str, model: str, predictors: str, number: int | None) -> Path:
+def model_path_of(target: str, model: str, predictors: str, number: int | None,
+                  branch: str = "") -> Path:
     """The file under `models/` of a fit, named by its `number` in the run, or by its model and
     list of Predictors for one saved before fits had numbers, with a portable folder name for
-    any Target."""
+    any Target. Each `branch` but the Target's first has a folder of its own inside that one,
+    named by its label."""
     name = f"{model}-{predictors}" if number is None else numbered_name_of(number)
-    return model_target_folder_of(target) / f"{name}.pkl"
+    return model_target_folder_of(target) / branch / f"{name}.pkl"
 
 
 def model_target_folder_of(target: str) -> Path:

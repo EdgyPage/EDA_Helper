@@ -107,7 +107,7 @@ import csv
 import dataclasses
 import re
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import suppress
 from dataclasses import dataclass
 from itertools import chain
@@ -120,10 +120,13 @@ from . import bayesian_network, features, graph_data, moves, search
 from .artifacts import (CHECK_METHOD, artifact_id_of, artifact_of, json_number_of,
                         packet_files_of)
 from .augmentation import OVERSAMPLING, RARE_CLASS_SHARE
+from .branch import (FEWEST_RARER_OUTCOMES, FEWEST_TRAINING_ROWS,
+                     category_rows_and_support_of)
 from .cache import DATE_TYPES, MEASURE_TYPES, is_column_folder, read_column_index
 from .clean_dataset import (
     LEFT_OUT_COLUMN,
     PART_COLUMN,
+    SPLIT_COLUMNS,
     TRAINING,
     VALIDATION,
     eligible_part_rows,
@@ -186,6 +189,9 @@ RUN_PLAN_RULES = RULES["run_plan"]
 # The Workflows that start with a Run plan; prepare has none.
 WORKFLOWS = tuple(RUN_PLAN_RULES["workflows"])
 STEP = "run_plan_proposal"
+# The two answers of `suite.routing` that name no column.
+ROUTING_AUTO = "auto"
+ROUTING_OFF = "off"
 PLAN_ARTIFACT_ID = "table:run-plan"
 FEATURE_COUNTS_ID = "table:run-plan-features"
 GROUPS_ARTIFACT_ID = "table:run-plan-groups"
@@ -534,8 +540,73 @@ def run_plan_result(inputs: StepInputs, workflow: str) -> StepResult:
     unread.warnings.extend(_repeated_mark_warnings(marks))
     if not fits_models(run_file):
         return _eda_plan(_roles_of(run_file), run_file, inputs.study_folder, unread)
+    unread.refusals.extend(_routing_refusals(run_file, inputs.study_folder, limits))
     return _plan_with_estimates(dataclasses.replace(inputs, run_file=run_file), workflow,
                                 _roles_of(run_file), unread)
+
+
+# --- The column whose categories each get a search --------------------------------------------
+
+
+def routing_column_of(run_file: dict[str, object]) -> str | None:
+    """The column whose categories `run_file` asks a search for each of (`suite.routing`); None
+    for "auto", which acts as "off" for now, and for "off"."""
+    routing = str(run_file.get("suite", {}).get("routing", ROUTING_AUTO))
+    return None if routing in (ROUTING_AUTO, ROUTING_OFF) else routing
+
+
+def routing_refusal_of(column: str, *, target: str, target_columns: list[str], dataset: str,
+                       study_folder: Path, unit_key: str | None, left_out: Mapping[str, str]
+                       ) -> str | None:
+    """Why `target`, read from the `target_columns` of the Clean dataset `dataset`, can't have a
+    search for each category of `column`; None where it can. `left_out` gives why the Causal
+    graphs leave out each column they do."""
+    kind = column_types_of(read_column_index(study_folder / dataset)).get(column)
+    if kind is None:
+        why = f"which isn't a column of {dataset}, the Clean dataset {target} is read from"
+    elif column in target_columns:
+        why = f"which {target} itself is read from"
+    elif column == unit_key:
+        why = "the Unit key, which names rows and not a kind of them"
+    elif column in SPLIT_COLUMNS:
+        why = "which says how the Split was drawn"
+    elif column in left_out:
+        why = f"which the Causal graph leaves out for {target}. {left_out[column]}"
+    elif kind not in FREQUENCY_TYPES:
+        why = f"a column of type {kind}, which has no categories"
+    else:
+        return None
+    return (f"The Run file's suite.routing names {column}, {why.removesuffix('.')}. Name a "
+            f'category column of {dataset}, such as a site, or use "off".')
+
+
+def _routing_refusals(run_file: dict[str, object], study_folder: Path,
+                      limits: dict[str, GraphLimit]) -> list[str]:
+    """Why each Target of `run_file` can't have the searches that its `suite.routing` asks for,
+    where it can't. `limits` are what the Causal graphs let each read."""
+    column = routing_column_of(run_file)
+    if column is None:
+        return []
+    types_by_dataset = {name: column_types_of(read_column_index(study_folder / name))
+                        for name in run_file["inputs"]["clean_datasets"]}
+    refusals = []
+    for entry in run_file["objective"]["targets"]:
+        target_columns = [entry["target"]]
+        if is_time_to_event(entry["target"]):
+            target_columns = list(entry["target"].values())
+        home = home_of(types_by_dataset, target_columns, entry["predictors"])
+        if home is None:
+            continue
+        target = target_name(entry["target"])
+        prepare = read_run_file(study_folder / home.dataset / RUN_FILE)
+        refusal = routing_refusal_of(
+            column, target=target, target_columns=target_columns, dataset=home.dataset,
+            study_folder=study_folder,
+            unit_key=unit_key_of(prepare, types_by_dataset[home.dataset]),
+            left_out=limits[target].left_out if target in limits else {})
+        if refusal is not None:
+            refusals.append(refusal)
+    return refusals
 
 
 # --- The columns a Causal graph leaves out ----------------------------------------------------
@@ -1999,7 +2070,8 @@ def _add_search_plan(result: StepResult, suite: dict[str, object], sizes: dict[s
     if by_category is not None:
         artifacts.append(by_category)
         evidence = (f"{evidence} {by_category.id} says what a search for each category of a "
-                    "Grouping column would cost. No run makes those searches yet.")
+                    "Grouping column would cost, which the Run file's suite.routing asks "
+                    "for.")
     result.artifacts.extend(artifacts)
     plan = result.proposals[0]
     result.proposals[0] = dataclasses.replace(
@@ -2203,21 +2275,18 @@ def _category_searches_artifact(searches: list[_TargetSearch], roles: _Roles,
                                 seconds_per_operation: float | None,
                                 barred_by_graph: dict[str, set[str]]) -> ArtifactData | None:
     """What each of `searches` would cost made by category too, for each Grouping column its
-    dataset holds: a search for each category with Training rows that hold the Target, and the
-    one on all rows, as stated operations against that one's. None with no such column."""
+    dataset holds: a search for each category that has enough rows for one, and the one on all
+    rows, as stated operations against that one's. None with no such column."""
     rows = []
     for each in searches:
         dataset = _holding(datasets, each.target)[0]
-        has_target = dataset.columns[each.target].notna().to_numpy()
         one_search = each.operations_on(int(each.sizes.get("n_tr", 0)),
                                         int(each.sizes.get("n_v", 0)))
         for column in roles.grouping_columns:
             if (column == each.target or column not in dataset.columns
                     or column in barred_by_graph.get(each.target, ())):
                 continue
-            training, validation = _part_rows_by_category(dataset, column, has_target)
-            if not len(training):
-                continue
+            training, validation = _part_rows_by_category(dataset, column, each.target)
             # Categories of about one size are costed once, and counted.
             categories_by_size = Counter(zip(_to_two_figures(training).tolist(),
                                              _to_two_figures(validation).tolist(), strict=True))
@@ -2243,11 +2312,18 @@ def _category_searches_artifact(searches: list[_TargetSearch], roles: _Roles,
 def _category_searches_caption(budget: str | None) -> str:
     """What the columns of `CATEGORY_SEARCHES_ID` mean, where each search has the `budget`."""
     minutes = search.budget_text(search.allowance_of(budget).minutes)
-    return ("No run makes these searches yet: this one searches all the rows together. The "
-            "table is only a cost to know: what it would take to search each category of a "
-            "Grouping column separately, in addition to the search on all rows. categories "
-            "counts those with Training rows that hold the Target, however few, and leaves out "
-            "any with none. searches is one for each of them and the one on all rows. "
+    return ("What it takes to search each category of a Grouping column separately, in "
+            "addition to the search on all rows. A run makes these searches for the one "
+            "column that the Run file's suite.routing names, and otherwise searches all the "
+            "rows together. categories counts those a run would search: each has at least "
+            f"{FEWEST_TRAINING_ROWS:,} Training rows and one Validation row that hold the "
+            "Target. For a yes/no Target, at least "
+            f"{FEWEST_RARER_OUTCOMES} of those Training rows and one of those Validation rows "
+            "have its rarer outcome. The all-rows model, the one the search on all rows ends "
+            "with, serves any other it learned; it reads the column too, so a row whose "
+            "category no Training row holds gets no prediction. Rows with no category count as "
+            "one of their own. searches is one for each category counted and the one on "
+            "all rows. "
             "times_one_search is how many times the work of the one search on all rows they "
             "all take together, so 3 is three times its work. Work is counted by the "
             "Toolbox's own formula for each step. Each stage of a search reads at most "
@@ -2261,16 +2337,17 @@ def _category_searches_caption(budget: str | None) -> str:
             f"{SEARCH_BUDGET_ENTRY_TEXT}")
 
 
-def _part_rows_by_category(dataset: _Dataset, column: str, has_target: np.ndarray
+def _part_rows_by_category(dataset: _Dataset, column: str, target: str
                            ) -> tuple[np.ndarray, np.ndarray]:
-    """The Training and the Validation rows that hold the Target (`has_target`), in each
-    category of `column` with such a Training row. A row with no category is in none."""
+    """The Training and the Validation rows that hold the `target`, in each category of `column`
+    that a run would search (`branch.why_unsupported`). A row with no category is in none."""
     codes = _codes_without_names_of(dataset.columns[column])
-    known = has_target & (codes >= 0)
-    count = int(codes.max(initial=-1)) + 1
-    training = np.bincount(codes[known & dataset.in_training], minlength=count)
-    validation = np.bincount(codes[known & dataset.in_validation], minlength=count)
-    return training[training > 0], validation[training > 0]
+    training, validation, unsupported = category_rows_and_support_of(
+        codes, int(codes.max(initial=-1)) + 1, dataset.columns[target],
+        in_training=dataset.in_training, in_validation=dataset.in_validation,
+        is_yes_no=dataset.types[target] == YES_NO_TYPE)
+    is_searched = unsupported == ""
+    return training[is_searched], validation[is_searched]
 
 
 def _to_two_figures(counts: np.ndarray) -> np.ndarray:

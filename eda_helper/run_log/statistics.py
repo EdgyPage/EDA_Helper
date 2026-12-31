@@ -22,6 +22,8 @@ from .log import standing_rows
 # rows', and the Confirmation rows'.
 KEPT_PREDICTIONS = "table:kept-predictions"
 CONFIRMATION_PREDICTIONS = "table:confirmation-kept-predictions"
+# That of a category's leading model, before the branch's label.
+CATEGORY_PREDICTIONS = "table:category-kept-predictions"
 # How many lines of a table of predictions are held as text at once.
 _LINES_AT_ONCE = 10_000
 
@@ -43,15 +45,19 @@ def statistics_of(rows: list[LogRow]) -> pd.DataFrame | None:
     return pd.DataFrame(found | {"fit": pd.Series(found["fit"], dtype="Int64")})
 
 
-def kept_predictions_of(packet: Path, target: str) -> pd.DataFrame:
+def kept_predictions_of(packet: Path, target: str, *, branch: str = "") -> pd.DataFrame:
     """The predictions of `target` in `packet`, the folder of that name inside the run's or the
     Report's folder, a line for each row scored on Validation, then on Confirmation where that
     was opened: its `row` in the Clean dataset, from 0, `part`, `unit`, `actual` value and
     `weight`, and a column `fit-<number>` for each fit that has a Model card (`fit-8` is
     `model-8`), `fit-<number> <class>` for each class of a Target of several. A fit not scored
-    on a part is empty there."""
-    files = [*packet_files_of(artifact_id_of(KEPT_PREDICTIONS, target), packet),
-             *packet_files_of(artifact_id_of(CONFIRMATION_PREDICTIONS, target), packet)]
+    on a part is empty there. With `branch`, such as "branch-2", the predictions are those of
+    the model picked for that category's own search, on its rows of Validation."""
+    if branch:
+        files = packet_files_of(artifact_id_of(CATEGORY_PREDICTIONS, target, branch), packet)
+    else:
+        files = [*packet_files_of(artifact_id_of(KEPT_PREDICTIONS, target), packet),
+                 *packet_files_of(artifact_id_of(CONFIRMATION_PREDICTIONS, target), packet)]
     if not files:
         refuse(f'This Data packet holds no predictions of "{target}". Give the name of a '
                "Target of an explore run made with EDA Helper 0.7 or later. A time-to-event "

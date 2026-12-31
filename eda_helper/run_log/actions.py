@@ -165,10 +165,10 @@ and `rows` its `rows_read`; `kept` is true for a fit that has a Model card, `set
 set of fits it is in, and `stands` is false for a fit that the run's models no longer use since
 you changed the run.
 
-**Two kinds of table beside the log do hold your data, row by row:**
-`table/kept-predictions-<target>.csv` and `table/confirmation-kept-predictions-<target>.csv`
-have each row's actual value and what the kept models predicted for it. Leave them out of a
-packet that goes to anyone who mustn't see the data."""
+**Three kinds of table beside the log do hold your data, row by row:** those in `table/` whose
+names start with `kept-predictions-`, `confirmation-kept-predictions-` and
+`category-kept-predictions-` have each row's actual value and what a kept model predicted for
+it. Leave them out of a packet that goes to anyone who mustn't see the data."""
 _HELD_BY_PREPARE = """\
 It holds the Proposals and your answers, the type each column was read as, what each Cleaning
 script changed, each column made and what it was made from, each column left out, how many rows
@@ -228,6 +228,11 @@ _HELD_BY = {"explore": _HELD_BY_EXPLORE, "prepare": _HELD_BY_PREPARE,
 # What a Target's search did, step by step: a row for each, a thousand or more in a run.
 SEARCH_STEPS = ("branch_opened", "option_offered", "option_refused", "option_scored",
                 "option_chosen")
+# What else a Target's first search logs of its rows, columns and choices, with no model named.
+OF_ONE_SEARCH = ("feature_made", "interaction_made", "fill_chosen", "rows_left_out",
+                 "interactions_read", "target_gate_read", "search_option_chosen",
+                 "predictor_list_chosen", "predictor_removed", "warning_given",
+                 "node_compared")
 
 
 def log_contents_text(workflow: str) -> str:
@@ -525,7 +530,14 @@ ACTIONS: dict[str, Action] = {
         may_fill={"units": "the units of that loss, where it is in the Target's own and the "
                            "Objective names them",
                   "not_searched": "true where the search passed the branch by, and the reason "
-                                  "says why"}),
+                                  "says why",
+                  "unsupported": "why a category has no search of its own: too_few_rows or "
+                                 "too_few_outcomes on Training; no_validation_rows; unseen, "
+                                 "where no Training row has it; or missing, for the rows with "
+                                 "no category",
+                  "routing": "for a first branch, the Run file's suite.routing: auto, or the "
+                             "column whose categories each get a search; left out where it is "
+                             "off"}),
     "option_offered": Action(
         meaning="A stage of the search offered an option. An offer is no fit: the models that "
                 "tried it have rows of their own. Where several lists give a model the same "
@@ -656,7 +668,11 @@ ACTIONS: dict[str, Action] = {
                               "fewer than its setting",
             "reads_components": "whether k-nearest neighbours read principal components",
             "fit": "the fit's number in the run, which names its files",
-            "full_name": "its name in plain words"} | _WEIGHT_FILES | _DECISION),
+            "full_name": "its name in plain words",
+            "branch": "the id of the category's own search that made it; not there for a model "
+                      "of every row",
+            "segment_rule": "which rows that search read, and the model is for, such as site "
+                            "is north; there where `branch` is"} | _WEIGHT_FILES | _DECISION),
     "model_scored": Action(
         meaning="A model was scored on one part of the Split. A Replay script is checked "
                 "against these scores, so they keep every digit, and a fit made again can add "

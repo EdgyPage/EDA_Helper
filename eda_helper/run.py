@@ -711,19 +711,28 @@ def _take_piece_result(run_folder: Path, step: Step, inputs: StepInputs,
 
 
 def _fit_and_write_models(run_folder: Path, inputs: StepInputs) -> StepResult:
-    """Save one Target's fit files at a time before gathering the all-Target Decision. Each
+    """Save one branch's fit files at a time before gathering the all-Target Decision. Each
     fit is kept under its design in the run's Checkpoints, a plain fit's file written as it
     is made (`_FitFiles`), so the pass after the Decision, or a sitting after a stop, reads
-    it back (D13)."""
+    it back (D13). A branch of these Targets that this pass didn't search keeps no model."""
     result = StepResult()
+    written: set[Path] = set()
     files = _FitFiles(study_folder=inputs.study_folder, run_folder=run_folder)
     saved = FitCheckpoints(run_folder=run_folder, save=files.save, load=files.load)
     with numbered_fits(run_folder):
         for target, found in _model_results_of(inputs, saved):
-            _write_step_models(run_folder, found, {model_target_folder_of(target)},
-                               files.on_disk)
+            # One branch's models at a time: the Target's first, then each category's.
+            folders = {model_path_of(target, "", "", 0, item.branch).parent
+                       for item in found.study_items if isinstance(item, ModelToWrite)}
+            _write_step_models(run_folder, found, folders, files.on_disk)
+            written |= folders
             files.on_disk.clear()
             run_plan.add_result(result, found)
+            del found
+    saved_in = {Path(path).parent for path in read_model_hashes(run_folder)}
+    of_these_targets = _branch_folders_among(saved_in, _model_folders_of(inputs.run_file))
+    not_searched = of_these_targets - written
+    _keep_models_in(run_folder, saved_in - not_searched)
     return result
 
 
@@ -753,18 +762,20 @@ class _FitFiles:
     run_folder: Path
     on_disk: dict[str, _FileOfFit] = field(default_factory=dict)
 
-    def save(self, target: str, fit: ModelFit) -> str:
-        """Write `target`'s `fit` to its file and give the file's hash."""
-        relative = model_path_of(target, fit.row, fit.predictor_set, fit.number)
+    def save(self, target: str, fit: ModelFit, *, branch: str = "") -> str:
+        """Write `target`'s `fit`, of the `branch` with this label, to its file and give the
+        file's hash."""
+        relative = model_path_of(target, fit.row, fit.predictor_set, fit.number, branch)
         sha256 = write_model_file(_model_file_path(self.run_folder, relative), fit)
         self._hold(relative, fit, sha256)
         return sha256
 
     def load(self, target: str, row: str, predictor_set: str, sha256: str,
-             number: int | None) -> ModelFit | None:
-        """`target`'s fit of `row` on `predictor_set`, its `number` in the run, from its file,
-        or None where the file is gone, holds another fit since, or can't be read."""
-        relative = model_path_of(target, row, predictor_set, number)
+             number: int | None, *, branch: str = "") -> ModelFit | None:
+        """`target`'s fit of `row` on `predictor_set`, its `number` in the run, of the `branch`
+        with this label, from its file, or None where the file is gone, holds another fit
+        since, or can't be read."""
+        relative = model_path_of(target, row, predictor_set, number, branch)
         try:
             fit = load_model_file(self.study_folder,
                                   _model_file_path(self.run_folder, relative), sha256)
@@ -819,7 +830,7 @@ def _write_step_model(run_folder: Path, item: ModelToWrite, result: StepResult,
     fit = item.fit
     if not isinstance(fit, ModelFit):
         raise ValueError("The models step handed the runner a value other than a fitted model.")
-    relative = model_path_of(item.target, fit.row, fit.predictor_set, fit.number)
+    relative = model_path_of(item.target, fit.row, fit.predictor_set, fit.number, item.branch)
     path = _model_file_path(run_folder, relative)
     file = on_disk.get(relative.as_posix())
     if file is not None and file.holds(fit):
@@ -830,10 +841,11 @@ def _write_step_model(run_folder: Path, item: ModelToWrite, result: StepResult,
     weight_files = {}
     if has_weights(fit.row):
         weight_files = write_weights(path, fit, item.rows)
-        name_weight_files(result.log_rows, model_id_of(item.target, fit.name),
+        name_weight_files(result.log_rows, model_id_of(item.target, fit.name, item.branch),
                           [(Path(MODELS_FOLDER) / relative.with_name(name)).as_posix()
                            for name in weight_files])
-    card = artifact_of(result, card_id_of(item.target, fit.name), missing_ok=True)
+    card = artifact_of(result, card_id_of(item.target, fit.name, item.branch),
+                       missing_ok=True)
     if card is not None:
         card.data["sha256"] = sha256
         card.data["weight_files"] = weight_files
@@ -855,10 +867,22 @@ def _model_folders_of(run_file: dict[str, object]) -> set[Path]:
 
 
 def _keep_models_of_targets(run_folder: Path, content: dict[str, object]) -> None:
-    """Keep the model index limited to this run's current Targets."""
-    old = read_model_hashes(run_folder)
+    """Keep the model index limited to this run's current Targets, every branch of each."""
     targets = _model_folders_of(content)
-    kept = {path: sha256 for path, sha256 in old.items() if Path(path).parent in targets}
+    saved_in = {Path(path).parent for path in read_model_hashes(run_folder)}
+    _keep_models_in(run_folder, _branch_folders_among(saved_in, targets))
+
+
+def _branch_folders_among(folders: set[Path], targets: set[Path]) -> set[Path]:
+    """Those of `folders`, each under `models/`, that hold a branch of one of the `targets`: the
+    Target's own folder, for its first branch, or one inside it."""
+    return {folder for folder in folders if targets & {folder, folder.parent}}
+
+
+def _keep_models_in(run_folder: Path, folders: set[Path]) -> None:
+    """Keep only the models of the index that are in `folders`, each under `models/`."""
+    old = read_model_hashes(run_folder)
+    kept = {path: sha256 for path, sha256 in old.items() if Path(path).parent in folders}
     if kept != old:
         write_model_hashes(run_folder, kept)
         _remove_unlisted_model_files(run_folder, set(old) - set(kept))

@@ -690,6 +690,11 @@ prediction interval, have no number and aren't in it. A fit that the run's model
 longer use since a change of the run no longer **stands**, and the Register says so.
 _Avoid_: model list, model index
 
+**All-rows model**:
+The model that a Target's first Branch, every row, ends with. Where the rows are split by a category,
+it reads that category too, and each category's own model is compared with it on the same rows.
+_Avoid_: global model, pooled model
+
 **Set of fits**:
 A Target's whole answer: which fit serves each Branch, by its Model number, and which serves a row
 no Branch does. It has an id, such as `order_value-set-1`, and two sets can share a fit.
@@ -753,7 +758,9 @@ made on the Validation part carry forward into later stages.
 
 **Branch**:
 In the guided search, the rows, columns and models one search of a Target may use. The first
-branch is every row. A decision tree's own branches are the tree's, and are called so.
+branch is every row. Where the Run file's `suite.routing` names a category column, each of its
+categories, and the rows with none, is a branch under the first. One with too few rows has no
+search, and the all-rows model serves it, where it learned from such rows. A decision tree's own branches are the tree's, and are called so.
 
 **Move**:
 In the guided search, one way to change what a model of a Branch reads, such as leaving out the

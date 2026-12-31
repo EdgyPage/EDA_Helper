@@ -138,17 +138,20 @@ class FittedWith:
     preparation_choice: str = ""
 
 
-def card_id_of(target: str, model: str = "") -> str:
+def card_id_of(target: str, model: str = "", branch: str = "") -> str:
     """The id of `target`'s Model card of the fitted model `model`, such as "ols (full)":
-    `model-card:<target>-ols-full`; without `model`, the prefix every card of `target` has."""
-    return artifact_id_of(f"{CARD_PREFIX}:{id_name_of(target)}", model)
+    `model-card:<target>-ols-full`; without `model`, the prefix every card of `target` has. A
+    model of another branch than the Target's first has that one's label, `branch`, before its
+    own name: `model-card:<target>-branch-2-ols-full`."""
+    return artifact_id_of(f"{CARD_PREFIX}:{id_name_of(target)}", branch, model)
 
 
-def model_id_of(target: str, model: str) -> str:
+def model_id_of(target: str, model: str, branch: str = "") -> str:
     """The one identifier of `target`'s fitted model `model`, such as "ols (full)":
     `<target>-ols-full`, its Model card's name in the Data packet, which the run log, the
-    leaderboard and its Replay script give it too. Its card names its weights' files."""
-    return card_id_of(target, model).removeprefix(f"{CARD_PREFIX}:")
+    leaderboard and its Replay script give it too, with the label of its `branch` as
+    `card_id_of` has it. Its card names its weights' files."""
+    return card_id_of(target, model, branch).removeprefix(f"{CARD_PREFIX}:")
 
 
 # Which Predictors a fit reads, or what it is for, by its list's name or its purpose, as its

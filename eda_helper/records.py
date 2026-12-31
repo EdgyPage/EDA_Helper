@@ -324,12 +324,14 @@ class ModelToWrite:
     The runner checks `fit` against the fitted-model type. This lower layer holds
     the fit without needing to import the model suite. `rows` are the rows it was fitted on
     and scored on, which its weights are written with, or None for cox, which reads a
-    follow-up instead.
+    follow-up instead. `branch` is the label of the branch whose search made it
+    (`branch.Branch.label`), "" for the Target's first.
     """
 
     target: str
     fit: object
     rows: object = None
+    branch: str = ""
 
 
 @dataclass(frozen=True, kw_only=True)

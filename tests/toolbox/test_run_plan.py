@@ -22,8 +22,8 @@ import pandas as pd
 import pytest
 import scaling
 
-from eda_helper import (artifacts, cache, clean_dataset, graph, moves, run_file, run_plan,
-                        run_summary, search, segments, steps_explore_dataset,
+from eda_helper import (artifacts, branch, cache, clean_dataset, graph, moves, run_file,
+                        run_plan, run_summary, search, segments, steps_explore_dataset,
                         steps_explore_features, suite_models, wording, workflows)
 from eda_helper.costs import COSTS, model_cost_of
 from eda_helper.paths import PACKET_FOLDER, RUN_FILE
@@ -1417,6 +1417,29 @@ def test_the_plan_says_how_many_searches_a_split_by_each_grouping_column_makes(
     # No search costs more than the one on all rows, and the split makes that one too.
     assert (table["times_one_search"] > 1).all()
     assert (table["times_one_search"] <= table["searches"]).all()
+
+
+def test_the_split_plan_counts_only_the_categories_a_run_would_search(tmp_path: Path) -> None:
+    # "short" has one Training row too few, and "shut" no Validation row to compare models on.
+    fewest = branch.FEWEST_TRAINING_ROWS
+    table = orders_table({"north": 2 * fewest, "south": 2 * fewest, "short": 2 * fewest - 2,
+                          "shut": 2 * fewest})
+    part = np.where(np.arange(len(table)) % 2 == 0, "training", "validation")
+    part[table["site"] == "shut"] = "training"
+    write_clean_dataset(tmp_path, table, TYPES, part=part)
+    plan = split_plan_of(tmp_path, grouping=("site",))
+    assert plan is not None
+    assert plan.data[["categories", "searches"]].to_numpy().tolist() == [[2, 3]]
+    assert plan.data["times_one_search"].item() <= 3
+
+
+def test_the_split_plan_says_how_a_run_makes_these_searches(tmp_path: Path) -> None:
+    split_study(tmp_path)
+    plan = split_plan_of(tmp_path)
+    assert plan is not None
+    assert "suite.routing" in plan.caption
+    assert "No run makes" not in plan.caption
+    assert f"{branch.FEWEST_TRAINING_ROWS:,} Training rows" in plan.caption
 
 
 def test_a_split_costs_more_searches_worth_where_a_stage_reads_only_some_of_the_rows(

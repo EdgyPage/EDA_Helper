@@ -565,6 +565,14 @@ it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 | The counts, sums and measures of a model's predictions, of parts pooled, of two models paired, and of a set as it served | `raw_statistics.statistics_of`, `raw_statistics.pooled_statistics_of`, `raw_statistics.paired_statistics_of`, `raw_statistics.served_statistics_of` (0.7's 31) |
 | What the log holds of a fit's statistics on a part | `steps_explore_model_statistics.fit_statistics_of` (0.7's 31) |
 | A run's raw statistics and kept predictions, read back | `statistics.statistics_of`, `statistics.kept_predictions_of`, in `run_log` (0.7's 31) |
+| Each category's Training and Validation rows, and why it has no search of its own | `branch.category_rows_and_support_of` (0.7's 13) |
+| A branch's number or label, from its identifier | `branch.number_of_branch`, `branch.label_of_branch` (0.7's 13) |
+| The column the Run file routes by, and why a column can't be | `run_plan.routing_column_of`, `run_plan.routing_refusal_of` (0.7's 13) |
+| Whether each row is in a saved category | `steps_explore_model_replay.is_in_category` (0.7's 13) |
+| The ranking loss of predictions already made, on some rows | `steps_explore_search_fits.loss_of_predictions` (0.7's 13) |
+| Writing each Target's picks to the log | `steps_explore_run_log_search.log_picks` (moved by 0.7's 13) (0.7's 13) |
+| Writing a split to the log | `steps_explore_run_log_search.log_split` (0.7's 13) |
+| The raw statistics of a category's own fits, on its rows alone | `steps_explore_model_statistics.add_category_statistics` (0.7's 13 and 31) |
 
 A new recurring task gets a row here and its function in the Toolbox, in the same change.
 Before writing a helper, look here: "use the table's function" is a finding.

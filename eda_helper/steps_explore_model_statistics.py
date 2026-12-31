@@ -2,15 +2,16 @@
 scores on each part it was scored on, and those of the set of fits that serves the rows
 (`raw_statistics` works them out). The search keeps each fit's as it scores it
 (`fit_statistics_of`, by `fit_numbers`), and the models and Confirmation steps log them with
-their own (`add_model_statistics`, `add_confirmation_statistics`). The predictions of the fits
-that have a Model card go in one table for each of the two parts (`_predictions_table_of`).
+their own (`add_model_statistics`, `add_category_statistics`, `add_confirmation_statistics`).
+The predictions of the fits that have a Model card go in one table for each of the two parts,
+and those of a category's leading model in one of its own (`_predictions_table_of`).
 Any other fit's aren't kept: its row of the register says how to fit it again. A time to event
 has neither."""
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
-from dataclasses import dataclass
+from collections.abc import Collection, Iterator, Mapping
+from dataclasses import dataclass, replace
 
 import numpy as np
 import pandas as pd
@@ -28,7 +29,9 @@ from .raw_statistics import (
 from .records import ArtifactData, LogRow, StepInputs, StepResult
 from .run_log import record_action
 from .run_log.log import numbered_name_of
-from .run_log.statistics import CONFIRMATION_PREDICTIONS, KEPT_PREDICTIONS
+from .run_log.statistics import (
+    CATEGORY_PREDICTIONS, CONFIRMATION_PREDICTIONS, KEPT_PREDICTIONS,
+)
 from .steps_explore import SEED, _table_artifact
 from .steps_explore_model_costs import (
     COST_DECISION, _cost_classes_of, _cost_matrix_of, _cost_units_of, _decision_rows_of,
@@ -204,29 +207,56 @@ def _log_set(log: list[LogRow], rows: ModelRows, scores: ModelScores,
 
 def add_model_statistics(inputs: StepInputs, profile: dict[str, object], rows: ModelRows,
                          scores: ModelScores, fits: list[FittedModel],
-                         cards: list[dict[str, object]], result: StepResult) -> None:
+                         cards: list[dict[str, object]], result: StepResult, *,
+                         without: Collection[str] = ()) -> None:
     """Add to the models step's `result` the raw statistics of each fit made for the Target of
     `rows`, on each part it was scored on, those of its set, and the predictions of the fits
     that have one of the `cards`. Each of `fits` in `scores` is scored there on every row, and
-    any other as the search last scored it."""
+    any other as the search last scored it. The fits of the branches `without`, by their ids,
+    are `add_category_statistics`'s."""
     numbers = {fit.name: fit.number for fit in fits if fit.number is not None}
     log, target = result.log_rows, rows.target
     priced = _priced_of(inputs, profile, rows, scores, result)
-    judged: dict[int, list[dict[str, object]]] = {}
-    for number, statistics in _scored_statistics_of(rows, scores, numbers, priced):
-        judged.setdefault(number, []).append(statistics)
-    for fit in fits_of(target):
-        number = fit["fit"]
-        kept = {part: [each] for part, each in fit.get("statistics", {}).items()}
-        if number in judged:
-            kept[scores.part] = judged[number]
-        for part in PARTS:
-            for statistics in kept.get(part, []):
-                _log_fit(log, target, fit["branch"], number, statistics)
+    _log_fits(log, target, fits_of(target, without=without),
+              _scored_statistics_of(rows, scores, numbers, priced), scores.part)
     _log_set(log, rows, scores, numbers, priced, log)
     carded = _carded_numbers_of(cards, target, scores)
     if carded:
         result.artifacts.append(_predictions_table_of(rows, scores, carded))
+
+
+def add_category_statistics(rows: ModelRows, scores: ModelScores, fits: list[FittedModel],
+                            branch: Branch, leader: FittedModel | None, result: StepResult
+                            ) -> None:
+    """Add to `result` the raw statistics of each fit made for a category's `branch`, on that
+    category's rows alone, as `add_model_statistics` adds those of every row, and the
+    predictions of its `leader`, the one that has a Model card."""
+    numbers = {fit.name: fit.number for fit in fits if fit.number is not None}
+    _log_fits(result.log_rows, rows.target, fits_of(rows.target, branch=branch.identifier),
+              _scored_statistics_of(rows, scores, numbers, None), scores.part)
+    if leader is not None and leader.name in numbers:
+        kept = _predictions_table_of(rows, scores, {leader.name: numbers[leader.name]})
+        result.artifacts.append(replace(
+            kept, id=artifact_id_of(CATEGORY_PREDICTIONS, rows.target, branch.label),
+            title=f"{kept.title}, where {branch.rule}"))
+
+
+def _log_fits(log: list[LogRow], target: str, fits: list[dict[str, object]],
+              scored: Iterator[tuple[int, dict[str, object]]], scored_part: str) -> None:
+    """Add the rows of the statistics of each of `fits`, on each part it was scored on: on
+    `scored_part` those that `scored` gives of it, where it does, and else as the search last
+    scored it."""
+    judged: dict[int, list[dict[str, object]]] = {}
+    for number, statistics in scored:
+        judged.setdefault(number, []).append(statistics)
+    for fit in fits:
+        number = fit["fit"]
+        kept = {part: [each] for part, each in fit.get("statistics", {}).items()}
+        if number in judged:
+            kept[scored_part] = judged[number]
+        for part in PARTS:
+            for statistics in kept.get(part, []):
+                _log_fit(log, target, fit["branch"], number, statistics)
 
 
 def add_confirmation_statistics(inputs: StepInputs, profile: dict[str, object], branch: Branch,

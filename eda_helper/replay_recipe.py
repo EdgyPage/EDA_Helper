@@ -35,6 +35,7 @@ from typing import NoReturn
 
 from .artifacts import artifact_id_of
 from .augmentation import OVERSAMPLING
+from .branch import number_of_branch
 from .cache import COORDINATE_LIMITS
 from .clean_dataset import PARTS
 from .features import (BAG_OF_WORDS, DATE_PARTS, DISTANCE_BETWEEN, GRID_CELL,
@@ -50,7 +51,8 @@ from .replay_estimates import (WORKFLOWS_ESTIMATING, DatasetNeeded, Estimates,
                                _refuse_short_log, _ROWS_NEEDED, _step, _words_for,
                                estimates_in)
 from .replay_forecast import NEWER_FILE
-from .replay_script import MODELS_READ, RECIPE_VERSION, SPLIT_UNIT, listed, write_script
+from .replay_script import (BRANCH_BY, MODELS_READ, RECIPE_VERSION, SPLIT_UNIT, listed,
+                            write_script)
 from .replay_workflows import FORECAST, WORKFLOWS_TABULATING, workflow_estimates_in
 from .report import ReportLinks, guide_link
 from .report_shared_topics import Part
@@ -312,6 +314,11 @@ class ReplayedModel:
     def is_network(self) -> bool:
         """Whether it is a Bayesian network, which reads the graph's columns as they are."""
         return self.fitted["row"] == BAYESIAN_NETWORK_ROW
+
+    @property
+    def is_of_category(self) -> bool:
+        """Whether it is of a category's own search, whose rows alone it read."""
+        return "branch" in self.fitted
 
     @property
     def follow_up(self) -> dict[str, str]:
@@ -877,16 +884,25 @@ def _data_steps_of(model: ReplayedModel) -> list[dict[str, object]]:
     units = {}
     if model.reads_units_of_copies():
         units["split_unit"] = f"{SPLIT_UNIT}{target}"
-    split = _step("read_split", sources=list(home.used["sources"]),
-                  clean_dataset=home.name if home.used["is_one_of_several"] else None,
-                  left_out=home.used["has_left_out"], weighted=home.used["has_weights"],
-                  read_by=rows_mark_of(target, model.fitted["row"]),
-                  baseline_read_by=rows_mark_of(target), **units)
+    file = {"sources": list(home.used["sources"]),
+            "clean_dataset": home.name if home.used["is_one_of_several"] else None}
+    read_by = rows_mark_of(target, model.fitted["row"])
+    baseline_read_by = rows_mark_of(target)
+    of_category = []
+    if model.is_of_category:
+        # Its baseline is its own search's, so it read the same rows.
+        read_by = baseline_read_by = category_rows_mark_of(target)
+        of_category = [_step("keep_branch_rows", **file, branch_by=f"{BRANCH_BY}{target}",
+                             branch=number_of_branch(model.branch))
+                       | {"note": f"These are the rows where {model.fitted['segment_rule']}."}]
+    split = _step("read_split", **file, left_out=home.used["has_left_out"],
+                  weighted=home.used["has_weights"], read_by=read_by,
+                  baseline_read_by=baseline_read_by, **units)
     if units:
         split["note"] = ("Prepare kept rows that are exact copies of each other as one Unit, "
                          "so `split_unit` names the file's column that numbers the Units.")
-    return [split, *_column_steps_of(home), *_linked_steps_of(model), *_made_steps_of(model),
-            *_row_steps_of(model)]
+    return [split, *of_category, *_column_steps_of(home), *_linked_steps_of(model),
+            *_made_steps_of(model), *_row_steps_of(model)]
 
 
 def _column_steps_of(dataset: _DatasetRead) -> list[dict[str, object]]:
@@ -1607,6 +1623,12 @@ def rows_mark_of(target: str, row: str = "") -> str:
     if row == BAYESIAN_NETWORK_ROW:
         return f"{MODELS_READ}{target}:{row}"
     return f"{MODELS_READ}{target}"
+
+
+def category_rows_mark_of(target: str) -> str:
+    """The column of `rows.csv` that marks the rows that the models of their own category's
+    search read, for a `target` whose rows were split by a category."""
+    return f"{MODELS_READ}{target}:own category"
 
 
 def write_replay_scripts(packet: Path, rows: list[LogRow], links: ReportLinks, *,

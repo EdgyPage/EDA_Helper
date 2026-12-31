@@ -141,10 +141,7 @@ def _model_details_of(run_file: dict[str, object], rows: ModelRows, fits: ModelF
     combinations its trees suggest, the calibration curves, and the samples fitted on."""
     target = rows.target
     result = StepResult(samples=_samples_of(rows, fits))
-    result.artifacts.append(_table_artifact(
-            artifact_id_of("table:model-rows", target),
-            f"The rows {target}'s models read", rows.counts,
-            complete_rows_sentence(rows)))
+    result.artifacts.append(_rows_read_table_of(rows))
     _add_pooling_evidence(result, rows)
     if rows.graph_rows is not None:
         _add_pooling_evidence(result, rows.graph_rows, model=bayesian_network.MODEL)
@@ -169,6 +166,13 @@ def _model_details_of(run_file: dict[str, object], rows: ModelRows, fits: ModelF
                 f"Calibration of {name}", curve,
                 calibration_caption_of("Validation")))
     return result
+
+
+def _rows_read_table_of(rows: ModelRows) -> ArtifactData:
+    """How many rows of each part the models read, and how many were left out and why."""
+    return _table_artifact(artifact_id_of("table:model-rows", rows.target),
+                           f"The rows {rows.target}'s models read", rows.counts,
+                           complete_rows_sentence(rows))
 
 
 def calibration_caption_of(part: str) -> str:

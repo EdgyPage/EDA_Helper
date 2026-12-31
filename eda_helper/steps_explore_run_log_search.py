@@ -15,7 +15,11 @@ import pandas as pd
 
 from . import steps_explore_search
 from .artifacts import artifact_id_of, artifact_of
-from .branch import Branch
+from .branch import (
+    FEWEST_RARER_OUTCOMES, FEWEST_TRAINING_ROWS, MISSING, NO_VALIDATION_ROWS, TOO_FEW_OUTCOMES,
+    TOO_FEW_ROWS, UNSEEN, Branch, CategorySplit, label_of_branch,
+)
+from .clean_dataset import TRAINING
 from .comparing import SCORES_PREFIX
 from .fit_numbers import SEARCH, fits_of
 from .links import COUNT_SUMMARY, NUMBER_SUMMARIES, TIME_SUMMARY
@@ -28,14 +32,15 @@ from .run_file import OUT, target_units_of
 from .run_log import record_action
 from .run_log.actions import PERSON, TOOLBOX
 from .run_log.log import numbered_name_of
-from .run_plan import BASELINE_ROW
+from .run_plan import BASELINE_ROW, ROUTING_AUTO, ROUTING_OFF
 from .search import (
     EVERY_PREDICTOR, FAMILY_STAGE, LIST_STAGES, LIST_WORDS, NEIGHBOUR_MODEL, NEIGHBOUR_STAGE,
     NUMBER_LOSS, PINNED_LIST, PREDICTORS_STAGE, REDUCED_LIST, loss_name_of,
 )
+from .segments import ranked_rows_of
 from .steps_explore import MODELS_PROFILE, RULED_OUT, SEARCH_RUNGS, SEARCH_STAGES
 from .steps_explore_search_moves import ROTE_FEATURES_WORDS
-from .suite_models import MODELS, ModelRows, model_row, rows_for
+from .suite_models import MODELS, TIME_TO_EVENT, ModelRows, model_row, rows_for
 from .target_gate import TARGET_GATE
 from .text import number_text, signed_number_text
 from .wording import as_sentence, count_of, level_words
@@ -58,6 +63,28 @@ _KEEP_RULE = "A model stays only where that whole interval is above 0."
 # Why k-nearest neighbours' check reads more columns than its list has Predictors.
 _COLUMNS_RULE = ("A number Predictor is one of the columns the check read, and a category is "
                  "one for each of its levels but the first.")
+# The table of each category's own model beside the all-rows model, before a Target's name.
+CATEGORY_SEARCHES = "table:category-searches"
+# The step of the search that splits a branch into others.
+SPLIT_STAGE = "split"
+# Why a category has no search, as a sentence, by its code.
+_WHY_UNSUPPORTED = {
+    TOO_FEW_ROWS: f"Of the Training rows where {{rule}}, fewer than {FEWEST_TRAINING_ROWS} "
+                  "hold the Target, the fewest a search needs.",
+    TOO_FEW_OUTCOMES: f"Of the Training rows where {{rule}}, fewer than "
+                      f"{FEWEST_RARER_OUTCOMES} have the rarer outcome, the fewest a search "
+                      "needs.",
+    NO_VALIDATION_ROWS: "Where {rule}, no Validation row holds the Target, or each holds the "
+                        "same outcome of a yes/no one, so models of these rows couldn't be "
+                        "compared.",
+    UNSEEN: "No Training row where {rule} holds the Target, so there is nothing to learn a "
+            "model from.",
+    MISSING: "The rows where {rule} have no category to be searched with."}
+# The scores a leaderboard ranks by, in words: the first, then the one that breaks its ties.
+# Each has whether a larger one is better; None where the nearest to 0 is.
+RANKED_BY = (("harrell_c", "Harrell's C", True), ("median_error", "median error", False),
+              ("p90_error", "90th-percentile error", False), ("auc", "AUC", True),
+              ("calibration", "calibration", None))
 # The scores table's column for each measure the rounds judge a model by.
 _JUDGED_COLUMNS = {"mean absolute miss": "mean_absolute_error", "log loss": "log_loss",
                    "AUC": "auc"}
@@ -100,15 +127,16 @@ def taken_cards_of(cards: list[dict[str, object]], setup: dict[str, object], tri
 
 
 def decisions_on_fits(log: list[LogRow], target: str, tried: Record,
-                       taken: dict[str, dict[str, object]]) -> dict[int, str]:
-    """The id of what the search decided on each fit it `tried` for `target`, by the fit's
-    number: the last of its last cycle's choices that read the fit and has a row in `log`. A
-    fit whose choice has none, such as a runner-up's, one of an earlier cycle or a round the
-    plain fit won, was passed over for the fit `taken` for its model, so it names the row that
-    keeps that one."""
+                       taken: dict[str, dict[str, object]],
+                       fits: list[dict[str, object]]) -> dict[int, str]:
+    """The id of what the search decided on each fit it `tried` for `target`, of its `fits`, by
+    the fit's number: the last of its last cycle's choices that read the fit and has a row in
+    `log`. A fit whose choice has none, such as a runner-up's, one of an earlier cycle or a
+    round the plain fit won, was passed over for the fit `taken` for its model, so it names the
+    row that keeps that one."""
     logged = {row.parameters["decision"] for row in log if row.parameters.get("decision")}
     last = max((entry.cycle for entry in tried.entries), default=1)
-    decided = {fit["fit"]: kept_decision_of(taken[fit["model"]]) for fit in fits_of(target)
+    decided = {fit["fit"]: kept_decision_of(taken[fit["model"]]) for fit in fits
                if fit["purpose"] == SEARCH and not fit["reason"] and fit["model"] in taken}
     for entry in tried.entries:
         if entry.kind != FIT or entry.number is None or entry.cycle != last:
@@ -122,12 +150,12 @@ def decisions_on_fits(log: list[LogRow], target: str, tried: Record,
 
 
 def log_tried_fits(log: list[LogRow], target: str, cards: list[dict[str, object]],
-                    decided: dict[int, str]) -> None:
-    """Add a row for each fit made for `target` (`fit_numbers.fits_of`): under the full name of
-    its Model card where one of `cards` is of it, and with the id of what kept it, or of what
-    was `decided` on it."""
+                    decided: dict[int, str], fits: list[dict[str, object]]) -> None:
+    """Add a row for each of the `fits` made for `target` (`fit_numbers.fits_of`): under the
+    full name of its Model card where one of `cards` is of it, and with the id of what kept it,
+    or of what was `decided` on it."""
     kept = {card["number"]: card for card in cards}
-    for fit in fits_of(target):
+    for fit in fits:
         number = fit["fit"]
         full_name = full_name_of(fit["model"], fit["predicts"], fit["purpose"],
                                  len(fit["predictors"]), fit["settings"])
@@ -155,12 +183,34 @@ def log_tried_fits(log: list[LogRow], target: str, cards: list[dict[str, object]
 
 def log_branch(log: list[LogRow], branch: Branch, profile: dict[str, object],
                run_file: dict[str, object], setup: dict[str, object], *, target_type: str,
-               rows_by_part: dict[str, int], measure: str) -> None:
-    """Add the row that opens the first `branch` of a search: its `rows_by_part`, the columns it
-    may read, with each Causal graph of `profile` that limits them, and the models it may fit
-    for a Target of `target_type` and why not each other one, from the models step's `setup`.
-    `measure` names the loss its fits are compared by."""
+               rows_by_part: dict[str, int], measure: str, place: int = 1, parent: str = "",
+               unsupported: str = "") -> None:
+    """Add the row that opens a `branch` of a search: its `rows_by_part`, the columns it may
+    read, with each Causal graph of `profile` that limits them, and the models it may fit for a
+    Target of `target_type` and why not each other one, from the models step's `setup`.
+    `measure` names the loss its fits are compared by. A category's branch has its `place`
+    among the Target's steps and the id of the branch above, its `parent`, and one with no
+    search the code that says why (`branch.why_unsupported`)."""
     fitted, left_out = _models_of_branch(branch, run_file, setup, target_type)
+    only_here = {}
+    reason = f"The search of {branch.target} starts on {branch.rule}."
+    if unsupported:
+        fitted, left_out = [], {}
+        only_here = {"not_searched": True, "unsupported": unsupported}
+        served = "and the all-rows model serves these rows."
+        if not rows_by_part[TRAINING]:
+            served = ("and the all-rows model, which reads that column too, predicts none of "
+                      "these rows: it learned from no row like them.")
+        reason = (f"{_WHY_UNSUPPORTED[unsupported].format(rule=branch.rule)} So it has no "
+                  f"search, {served}")
+    elif parent:
+        reason = (f"The search of {branch.target} on the rows where {branch.rule} starts. It "
+                  "reads no other row.")
+    else:
+        routing = run_file["suite"].get("routing", ROUTING_AUTO)
+        if routing != ROUTING_OFF:
+            only_here = {"routing": routing}
+            reason = f"{reason} {_routing_text(routing, target_type)}"
     units = target_units_of(run_file["objective"])
     in_units = {}
     # A chance's loss has no units, and a time-to-event Target's is a share of pairs.
@@ -168,13 +218,39 @@ def log_branch(log: list[LogRow], branch: Branch, profile: dict[str, object],
         in_units["units"] = units[branch.target]
     record_action(
         log, "branch_opened", target=branch.target,
-        reason=f"The search of {branch.target} starts on {branch.rule}.",
+        reason=reason,
         parameters={
-            "branch": branch.identifier, "place": 1, "cycle": 1, "parent": "", "depth": 0,
+            "branch": branch.identifier, "place": place, "cycle": 1, "parent": parent,
+            "depth": 1 if parent else 0,
             "rule": branch.rule, "rows": rows_by_part, "measure": measure,
             "columns": branch.columns,
             "graphs": list(profile.get("graph_columns", {}).get("nodes", {})),
-            "models": fitted, "models_left_out": left_out, **in_units})
+            "models": fitted, "models_left_out": left_out, **in_units, **only_here})
+
+
+def _routing_text(routing: str, target_type: str) -> str:
+    """What the Run file's `suite.routing`, but "off", does for a Target of `target_type`."""
+    if routing == ROUTING_AUTO:
+        return ('The Run file\'s suite.routing is "auto", which acts as "off" for now: this '
+                "one search is of every row.")
+    if target_type == TIME_TO_EVENT:
+        return (f"The Run file's suite.routing names {routing}, but the models of a time until "
+                "an event have no search, so its categories have none of their own.")
+    return (f"The Run file's suite.routing names {routing}, so these models read it, and each "
+            "of its categories with enough rows has a search of its own after this one.")
+
+
+def log_split(log: list[LogRow], branch: Branch, split: CategorySplit, place: int) -> None:
+    """Add, at its `place`, the row of the choice to `split` the first `branch`."""
+    column = split.column
+    record_action(
+        log, "option_chosen", target=branch.target,
+        reason=f"The Run file's suite.routing names {column}, so the rows are split by it. "
+               "The run didn't test whether to split them.",
+        parameters={"branch": branch.identifier, "place": place, "cycle": 1,
+                    "stage": SPLIT_STAGE, "option": column, "model": "",
+                    "decision": f"{branch.identifier}:{SPLIT_STAGE}:{place}", "fit": None,
+                    "score": None, "opens": split.opened})
 
 
 def _models_of_branch(branch: Branch, run_file: dict[str, object], setup: dict[str, object],
@@ -203,12 +279,13 @@ def _models_of_branch(branch: Branch, run_file: dict[str, object], setup: dict[s
     return fitted, left_out
 
 
-def log_steps(log: list[LogRow], branch: Branch, tried: Record) -> None:
+def log_steps(log: list[LogRow], branch: Branch, tried: Record, opened_at: int = 1) -> int:
     """Add a row for each entry of the search's record of `branch`, `tried`, in the order they
-    were made, each at the place after the last."""
+    were made, each at the place after the last, the first after the place the branch was
+    `opened_at`. Return the next place."""
     failed = {fit["fit"]: fit["reason"] for fit in fits_of(branch.target) if fit["reason"]}
     scored: set[int] = set()
-    for place, entry in enumerate(tried.entries, start=2):
+    for place, entry in enumerate(tried.entries, start=opened_at + 1):
         parameters = {"branch": branch.identifier, "place": place, "cycle": entry.cycle,
                       "stage": entry.step, "option": entry.option}
         reason = entry.reason
@@ -243,6 +320,7 @@ def log_steps(log: list[LogRow], branch: Branch, tried: Record) -> None:
                 reason = "The search fitted it to compare it."
         record_action(log, action, target=branch.target, reason=as_sentence(reason),
                       parameters=parameters)
+    return opened_at + len(tried.entries) + 1
 
 
 def _gain_of(entry: Entry) -> dict[str, float | None]:
@@ -254,9 +332,11 @@ def _gain_of(entry: Entry) -> dict[str, float | None]:
     return {"gain": entry.comparison.gain, "gain_low": low, "gain_high": high, "tolerance": 0}
 
 
-def log_set(log: list[LogRow], branch: Branch, cards: list[dict[str, object]]) -> None:
-    """Add the row of the one set a search of one `branch` ends with: the model `log` says was
-    picked, one of `cards`, for every row; none where it picked none."""
+def log_set(log: list[LogRow], branch: Branch, cards: list[dict[str, object]],
+            split_by: str | None = None) -> None:
+    """Add the row of the one set a search ends with: the model of its first `branch` that `log`
+    says was picked, one of `cards`, for every row; none where it picked none. Where the search
+    was `split_by` a column, its categories' own models are in no set."""
     # A Target of several classes has a pick for each: the first leaderboard's is the run's.
     picks = [row.model for row in log
              if row.action == "model_picked" and row.target == branch.target]
@@ -264,9 +344,14 @@ def log_set(log: list[LogRow], branch: Branch, cards: list[dict[str, object]]) -
     if not picks or numbers.get(picks[0]) is None:
         return
     number = numbers[picks[0]]
+    why = "the search has one branch, so that model serves every row."
+    if split_by is not None:
+        why = (f"that model serves every row. Each category of {split_by} with a search has a "
+               "model of its own. The table "
+               f"{artifact_id_of(CATEGORY_SEARCHES, branch.target)} compares each with the "
+               "all-rows model, and no run chooses between them yet.")
     record_action(log, "set_frozen", target=branch.target,
-                  reason=f"{picks[0]} ranks first on Validation, and the search has one "
-                         "branch, so that model serves every row.",
+                  reason=f"{picks[0]} ranks first on Validation, and {why}",
                   parameters={"set": f"{branch.target}-set-1",
                               "branches": {branch.identifier: number}, "fits": [number],
                               "fallback": number})
@@ -277,11 +362,18 @@ def kept_decision_of(card: dict[str, object]) -> str:
     return f"{card['model_id']}:kept"
 
 
+def label_in(card: dict[str, object]) -> str:
+    """The label of the branch whose search made the model of `card` (`branch.Branch.label`)."""
+    if "branch" not in card:
+        return ""
+    return label_of_branch(str(card["branch"]))
+
+
 def search_list_of(card: dict[str, object], setup: dict[str, object]) -> str | None:
     """The run log's name for the search's list the model of `card` was fitted on, or None for
     a fit the search didn't make."""
     search = setup.get("search", {})
-    names = {model_id_of(card["target"], item["name"]): item["name"]
+    names = {model_id_of(card["target"], item["name"], label_in(card)): item["name"]
              for item in search.get("candidates", [])}
     if card["model_id"] not in names:
         return None
@@ -530,6 +622,93 @@ def log_judged_models(log: list[LogRow], target: str, setup: dict[str, object],
             reason = as_sentence(_with_identifiers(why, target, named))
         record_action(log, "model_unranked", target=target, model=model_id_of(target, name),
                       evidence=evidence, reason=reason)
+
+
+def log_picks(log: list[LogRow], target: str, result: StepResult) -> None:
+    """Add a row for the first model of each of the Target's leaderboards, one for each class
+    of a Target of several, which says so where no model was shown to beat the baseline."""
+    start = artifact_id_of("table:leaderboard", target)
+    class_of = _class_of_each_board(target, result)
+    for board in result.artifacts:
+        if (board.id == start or board.id.startswith(f"{start}-")) and len(board.data):
+            first = board.data["model_id"].iloc[0]
+            note = _against_baseline_text_of(target, board.data, result)
+            opening, parameters = first, {}
+            if board.id in class_of:
+                parameters = {"class": class_of[board.id]}
+                opening = f"For the class {class_of[board.id]}, {first}"
+            record_action(log, "model_picked", target=target, model=first, evidence=board.id,
+                          parameters=parameters,
+                          reason=f"{opening} ranks first on Validation, the part that chooses "
+                                 f"the model. {_lead_text_of(board.data)} {note}".strip())
+
+
+def _class_of_each_board(target: str, result: StepResult) -> dict[str, str]:
+    """The class each leaderboard of a Target of several is for, by the leaderboard's id."""
+    scores = artifact_of(result, artifact_id_of(SCORES_PREFIX, target), missing_ok=True)
+    if scores is None or "class" not in scores.data:
+        return {}
+    labels = [str(label) for label in scores.data["class"].dropna().unique() if label != ""]
+    return {artifact_id_of("table:leaderboard", target, label): label for label in labels}
+
+
+def _lead_text_of(board: pd.DataFrame) -> str:
+    """How far the first model of a leaderboard is ahead of the next one, by the score that
+    ranks them, or that they tie, and whether their intervals overlap."""
+    leading, *breakers = [ranked for ranked in RANKED_BY if ranked[0] in board]
+    ranked = ranked_rows_of(board)
+    first = ranked.iloc[0]
+    column, words, larger_is_better = leading
+    own = number_text(first[column])
+    if len(ranked) == 1:
+        return f"Its {words} is {own}. No other model has a rank."
+    second = ranked.iloc[1]
+    name = second["model_id"]
+    if not math.isfinite(second[column]):
+        return f"Its {words} is {own}. The next model, {name}, has none."
+    if math.isclose(first[column], second[column], rel_tol=1e-9):
+        return _tie_text_of(first, second, f"Its {words}, {own}, ties with that of {name}",
+                            breakers)
+    apart = signed_number_text(abs(first[column] - second[column]))
+    better = "higher" if larger_is_better else "lower"
+    text = (f"Its {words} is {own}. The next model, {name}, has {number_text(second[column])}, "
+            f"so the first is {apart} {better}")
+    if not second["tied_with_winner"]:
+        text = f"{text}, which is better."
+    else:
+        text = (f"{text}. Their intervals overlap, so this doesn't show that the first is the "
+                "better model.")
+    return text
+
+
+def _tie_text_of(first: pd.Series, second: pd.Series, opening: str,
+                 breakers: list[tuple[str, str, bool | None]]) -> str:
+    """`opening`, that the two first models tie, and what put the `first` before the `second`:
+    one of the `breakers`, or only the order they were fitted in."""
+    for column, words, _ in breakers:
+        held = [float(row[column]) for row in (first, second)]
+        if all(map(math.isfinite, held)) and not math.isclose(*map(abs, held), rel_tol=1e-9):
+            nearest = "nearer 0" if column == "calibration" else "smaller"
+            return (f"{opening}. The first has the {nearest} {words}, "
+                    f"{signed_number_text(held[0])} against {signed_number_text(held[1])}.")
+    return f"{opening}, and no other score it is ranked by differs. It was listed first."
+
+
+def _against_baseline_text_of(target: str, board: pd.DataFrame, result: StepResult) -> str:
+    """What the run showed of the Target's models against the baseline, as a sentence: nothing
+    to say where one was shown to beat it."""
+    if "harrell_c_low" in board:
+        # The baseline gives every Unit the same risk, so its Harrell's C is 0.5.
+        if (board["harrell_c_low"] > 0.5).any():
+            return ""
+        return ("No model was shown to beat the baseline: none has an interval for Harrell's C "
+                "wholly above the baseline's 0.5.")
+    judged = artifact_of(result, artifact_id_of(RULED_OUT, target), missing_ok=True)
+    if judged is None or not judged.data["models"]:
+        return "The search's rounds tested no model of this Target against the baseline."
+    if all(found["dropped"] for found in judged.data["models"]):
+        return "No model was shown to beat the baseline."
+    return ""
 
 
 def _dropped_with_its_model(name: str, target: str, result: StepResult) -> str:

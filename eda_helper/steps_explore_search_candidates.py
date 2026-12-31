@@ -62,7 +62,7 @@ def _searched_with_budget(inputs: StepInputs, found: _SearchRows, models: dict[s
                             compare_family=partial(_family_gain, found)),
             saved=search.SavedSearch(run_folder=saved.run_folder,
                                      input_fingerprint=found.design(),
-                                     scope=_checkpoint_scope_of(found),
+                                     scope=_checkpoint_scope_of(found, saved.branch),
                                      model_inputs=found.model_inputs),
             budget_minutes=search.budget_minutes_of(inputs.run_file["suite"]["budget"]))
     past_budget = None
@@ -76,12 +76,13 @@ def _searched_with_budget(inputs: StepInputs, found: _SearchRows, models: dict[s
     return candidates, past_budget
 
 
-def _checkpoint_scope_of(found: _SearchRows) -> str:
-    """The name of the search's Checkpoints: the Target's, each cycle after the first with its
-    own, so none replaces an earlier cycle's."""
+def _checkpoint_scope_of(found: _SearchRows, branch: str) -> str:
+    """The name of the search's Checkpoints: the Target's, each `branch` but its first with its
+    own, and each cycle after the first, so none replaces another's."""
+    scope = f"{found.rows.target} {branch}" if branch else found.rows.target
     if found.record.cycle == 1:
-        return found.rows.target
-    return f"{found.rows.target} cycle {found.record.cycle}"
+        return scope
+    return f"{scope} cycle {found.record.cycle}"
 
 
 def _runner_up(found: _SearchRows, candidate: SearchCandidate, alternative: dict[str, str]
