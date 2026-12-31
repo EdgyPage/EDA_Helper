@@ -113,7 +113,7 @@ ADDED_DEFAULTS = {
     "columns": {"features": {}, "locations": [], "keep_levels": {}, "known_times": []},
     "suite": {"search": "default", "rounds": "one", "pin": {}, "budget": None,
               "fit_weights": None, "interactions": 10, "interaction_models": 3,
-              "coverage": 0.9},
+              "coverage": 0.9, "routing": "auto"},
     "effects": {"what_if": []},
 }
 
@@ -160,6 +160,14 @@ def test_explore_accepts_named_techniques_feature_requests_and_costs() -> None:
     assert run_file.problems_in_run_file(written) == []
 
 
+@pytest.mark.parametrize("routing", ["auto", "off", "site"])
+def test_routing_is_automatic_off_or_the_name_of_a_column(routing: str) -> None:
+    written = a_run_file()
+    before = run_file.problems_in_run_file(written)
+    written["suite"]["routing"] = routing
+    assert run_file.problems_in_run_file(written) == before
+
+
 @pytest.mark.parametrize("level", ["off", "gate", "one", "shrink"])
 def test_the_search_s_rounds_have_four_levels(level: str) -> None:
     written = a_run_file()
@@ -203,6 +211,10 @@ def test_only_knn_can_be_pinned_to_the_reduced_list() -> None:
     ("suite", "interaction_models", True, "suite.interaction_models", "whole number"),
     ("suite", "interaction_models", "3", "suite.interaction_models", "whole number"),
     ("suite", "coverage", "90%", "suite.coverage", "number"),
+    ("suite", "routing", None, "suite.routing", '"off"'),
+    ("suite", "routing", "", "suite.routing", "column"),
+    ("suite", "routing", False, "suite.routing", '"auto"'),
+    ("suite", "routing", ["site"], "suite.routing", "column"),
     ("suite", "add", ["learning_curve:invented"], "suite.add", "model"),
     ("columns", "features", {"date_pairs": [["ordered"]]}, "columns.features", "date"),
     ("columns", "features", {"lags": "revenue"}, "columns.features", "list"),
@@ -1085,8 +1097,8 @@ def test_a_list_of_names_is_said_with_and_a_choice_with_or() -> None:
         'suite: "skip" and "drop" aren\'t part of it; it holds only "add", "only", '
         '"settings", "leaderboard", "winner_min_first_share", "winner_max_lead_share", '
         '"winner_small_bin_share", "winner_min_distinct", "search", "rounds", "pin", '
-        '"budget", "fit_weights", "interactions", "interaction_models", "coverage" and '
-        '"notes".')
+        '"budget", "fit_weights", "interactions", "interaction_models", "coverage", '
+        '"routing" and "notes".')
 
 
 # --- The keys a Run file gained later, each read at its default --------------------------

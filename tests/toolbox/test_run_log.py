@@ -53,7 +53,7 @@ from eda_helper.report_share import export_topics
 from eda_helper.run import Run
 from eda_helper.run_log.actions import about_the_log
 from eda_helper.run_log.log import ANSWERS, standing_rows, with_answers, with_step_rows
-from eda_helper.steps_explore_run_log import _lead_text_of, _log_picks
+from eda_helper.steps_explore_run_log_search import _lead_text_of, log_picks
 from eda_helper.steps_explore_run_log_search import (
     _log_stage, _settings_reason_of, log_judged_models,
 )
@@ -719,7 +719,7 @@ def test_a_pick_for_a_class_names_it() -> None:
                        n=1, data=board_of([1.0, 2.0], [1, 1], tied=False))
           for label in ("Low", "High"))])
     rows = []
-    _log_picks(rows, "late", result)
+    log_picks(rows, "late", result)
     assert [row.parameters["class"] for row in rows] == ["Low", "High"]
     assert rows[0].reason.startswith("For the class Low, late-a-full ranks first")
 

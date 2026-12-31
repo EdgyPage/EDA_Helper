@@ -280,9 +280,16 @@ class RowIndex:
         self._kept = None if kept is None else kept / ROW_INDEX_FOLDER / dataset.name
         self._columns: dict[str, RowsByLevel] = {}
 
-    def rows_of(self, conditions: list[SegmentCondition]) -> np.ndarray:
+    def rows_of(self, conditions: list[SegmentCondition], *, within: np.ndarray | None = None
+                ) -> np.ndarray:
         """The positions of the rows that meet every one of `conditions`, in the Clean
-        dataset's order. With no condition, every row."""
+        dataset's order: of every row, or of those at the positions `within`, in order, such as
+        the rows of the branch above. With no condition, all of them."""
+        if within is not None:
+            for condition in conditions:
+                column = self._column(condition.column)
+                within = within[_levels_meeting(column, condition)[column.codes[within]]]
+            return within
         if not conditions:
             return np.arange(read_column_index(self._dataset)["rows"])
         asked = []
@@ -296,6 +303,17 @@ class RowIndex:
         for column, chosen in asked[1:]:
             rows = rows[chosen[column.codes[rows]]]
         return rows
+
+    def levels_of(self, name: str) -> tuple[np.ndarray, list[str]]:
+        """The category column `name`: each row's level as a code, and the levels the codes
+        stand for, as a condition's `levels` name them, MISSING_GROUP among them where a row
+        has none."""
+        column = self._column(name)
+        levels = column.label_index.unique()
+        if len(levels) == len(column.labels):
+            return column.codes, column.labels
+        # A value that reads as a missing one shares its level.
+        return levels.get_indexer(column.labels)[column.codes], levels.tolist()
 
     def _column(self, name: str) -> RowsByLevel:
         """The rows of the column `name` by level: held, read back, or made and kept."""

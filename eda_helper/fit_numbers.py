@@ -26,7 +26,7 @@ from __future__ import annotations
 import json
 import weakref
 from collections import Counter
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -380,16 +380,19 @@ def record_loss(number: int | None, loss: float, interval: tuple[float, float],
     numbers.learn(number, scores=scores)
 
 
-def fits_of(target: str) -> list[dict[str, object]]:
+def fits_of(target: str, *, branch: str | None = None, without: Collection[str] = ()
+            ) -> list[dict[str, object]]:
     """What is known of each fit made for `target`, in order, and whether it `stands`: this
-    sitting made it or read it, where one from before a change of the run is only history. None
-    outside `numbered_fits`."""
+    sitting made it or read it, where one from before a change of the run is only history. Those
+    of one `branch` alone, by its id, where it is given, and none of the branches `without`.
+    None outside `numbered_fits`."""
     numbers = _numbers.get()
     if numbers is None:
         return []
     begun = numbers.begun()
     return [{**fit, "stands": fit["fit"] in begun} for fit in numbers.fits
-            if fit["target"] == target]
+            if fit["target"] == target and fit["branch"] not in without
+            and branch in (None, fit["branch"])]
 
 
 def feature_check_of(feature: str) -> str:

@@ -357,8 +357,8 @@ def edited_run_file() -> dict[str, object]:
 # What the page's script printed in Node 22 for `opened_run_file` and its edit: the hash it
 # computed of the opened Run file, the hash of the Run file it saved, and the Decision its
 # `decisionOf` wrote for "change" to a date read as day first, on 2026-12-03.
-NODE_BASE_HASH = "e841ecbc33501531e60e2712b09181d91b33453586482ed7b88d703808576985"
-NODE_PROPOSED_HASH = "d523aea8fb25bc1a35f64c78e077efc1475f41ec83a386ba059e9965ac388bd4"
+NODE_BASE_HASH = "cb6719499c602bab464fe0b90e5f823e364fa51e290eaa172a0539cdeb99fa6b"
+NODE_PROPOSED_HASH = "c6183edaef9b48ce2985a9852bba8089c78a63a153bcd94b2a7f021de5c18b8d"
 NODE_DECISION = {"answer": "change", "reason": "The site writes days first.",
                  "date": "2026-12-03", "new_value": {"type": "date", "format": "%d/%m/%Y"},
                  "made_in_bulk": False, "stale": False}
@@ -383,7 +383,7 @@ def test_describe_explains_exposure_before_the_researcher_chooses_more_rows() ->
 
 def test_describe_reopens_the_dashboard_edit_even_with_no_topics(tmp_path: Path) -> None:
     # Node 22 saved a new Describe Run file, then a whole-population edit.
-    base_hash = "570cd644928298d2ae89055fb6f61883b85b2214754c26d95e97c3328e383f87"
+    base_hash = "527ae5c15a54e3d6ed067a2b53c09701288222b306435ce39908073adb033c76"
     run_path = tmp_path / "run.json"
     run_file.write_run_file(run_file.starting_run_file("describe"), run_path)
     chosen = run_file.read_run_file(run_path)
@@ -400,7 +400,7 @@ def test_describe_reopens_the_dashboard_edit_even_with_no_topics(tmp_path: Path)
     assert reopened == chosen
     assert what_the_run_reads(reopened) == inputs
     assert run_file.hash_of(reopened) == (
-        "2af4592bc479970ed132f1a49dc33054c3e4b24855dd8e80ead67597d9ccdc45")
+        "815bccdc2e81119b096adc727b5a190774dcde05e6b7f0dd648272d99eabb5a5")
 
 
 def test_the_page_hashes_explicit_analysis_and_report_choices_as_the_toolbox_does() -> None:
@@ -410,7 +410,7 @@ def test_the_page_hashes_explicit_analysis_and_report_choices_as_the_toolbox_doe
                         "memory_share": 1}
     assert run_file.problems_in_run_file(chosen) == []
     assert run_file.hash_of(chosen) == (
-        "c6723e1fc0b64bfa2721c7f559630fff699d166cdbf3a72700d0e1df430bade8")
+        "dd321829c03b7c41365ae6acbc66612975cf9e47b40c538f6988798519ff993d")
 
 
 def test_the_page_and_toolbox_accept_whole_mib_written_as_decimals() -> None:
@@ -475,7 +475,7 @@ def test_an_edit_the_page_saves_applies_with_its_base_hash(tmp_path: Path) -> No
 
 # What the page's script printed in Node 22 for `edited_run_file` with its Target's units,
 # "dollars", named (its keys given out of order), and for units of 7 (0.2 ticket 19 Q16).
-NODE_UNITS_HASH = "cbdc5acc85d7f3fae906a2c8685e91ccfb282667d0f8adf682189a098634f29c"
+NODE_UNITS_HASH = "9304cad2ef91adab282a7c84296b55fba17bdf3aecc7abbe9af26c1268bff4a2"
 NODE_UNITS_PROBLEMS = [
     "objective.targets item 1.units: needs the Target's units in words, such as \"dollars\" "
     "or \"minutes\", not 7; leave units out where it has none."]
@@ -637,8 +637,8 @@ def with_new_keys_set() -> dict[str, object]:
 # `with_new_keys_set`, every problem it named in `with_new_keys_broken`, every problem it named
 # in a prepare Run file holding a fill and a Graph request (and an earlier run to compare with,
 # which any Workflow may name), and every warning it gave on `with_warnings`.
-NODE_EARLIER_HASH = "d523aea8fb25bc1a35f64c78e077efc1475f41ec83a386ba059e9965ac388bd4"
-NODE_NEW_KEYS_HASH = "bd895642f6d9e7fec86ec36948b608fa85ebceca305617e279979a661b6e3b46"
+NODE_EARLIER_HASH = "c6183edaef9b48ce2985a9852bba8089c78a63a153bcd94b2a7f021de5c18b8d"
+NODE_NEW_KEYS_HASH = "bc8a86a321229c97d769fb45f8f5279069cedc5b3afd07dd876fbe2eca8f5b2c"
 NODE_NEW_KEYS_PROBLEMS = [
     'objective.hypotheses item 1.direction: "up" isn\'t one of "two-sided", "greater" or '
     '"less".',
@@ -777,7 +777,7 @@ def test_the_rounds_field_explains_each_level_and_tells_them_from_halving_s() ->
 
 @pytest.mark.parametrize(("section", "keys"), [
     ("suite", ("search", "rounds", "pin", "budget", "fit_weights", "interactions",
-               "interaction_models", "coverage")),
+               "interaction_models", "coverage", "routing")),
     ("objective", ("costs",)),
     ("columns", ("features",)),
     ("effects", ("what_if",)),
@@ -786,6 +786,14 @@ def test_the_dashboard_has_fields_for_the_new_run_file_keys(
         section: str, keys: tuple[str, ...]) -> None:
     fields = fields_by_key(panels_by_section()[section])
     assert set(keys) <= set(fields)
+
+
+def test_the_routing_field_explains_its_three_kinds_of_answer() -> None:
+    field = fields_by_key(panels_by_section()["suite"])["routing"]
+    assert '"auto"' in field["help"] and '"off"' in field["help"]
+    assert "column" in field["help"]
+    # Until the search finds Segments for itself, "auto" gives what "off" gives.
+    assert re.search(r"for now|not yet|until", field["help"])
 
 
 def test_the_dashboard_can_start_a_graph_request_without_a_model() -> None:
@@ -1051,7 +1059,7 @@ def test_a_take_away_carries_the_run_plan_s_counts(take_aways: TakeAways) -> Non
 # move first; the hash the page's script must print for it in Node 22, as the Toolbox does (the
 # script of 2026-12-05, before the take-away, printed
 # 5a26f2325b5b5f3d910e0b3242e3a5b7d211b80fd015dbc44176193b7cbe856d, the keys reordered).
-NODE_DIGITS_KEY_HASH = "00d5eeac6cc330394e5dc8083db04a02111ce25e4bc4402302dd656455b78da2"
+NODE_DIGITS_KEY_HASH = "043ea45c8dd0dbc19173ba1a7b322aa6475e500baf2d576f32c60356a3242005"
 
 
 def with_a_digits_key() -> dict[str, object]:
@@ -1676,7 +1684,7 @@ NODE_0_4_SHAPES: list[dict[str, object]] = [
             "columns.features.location_clusters: \"depot\" isn't a location named in "
             "columns.locations, so the run makes no clusters for it.",
         ],
-        "hash": "44b6317c7b319333083209b46eea622145612b4ad17bb91d1901810147372ae5",
+        "hash": "e5811b00b71d82196d834b25cee4a6784f62b5e48069bc5e37b48dc580bb815e",
     },
     {
         "problems": [],
@@ -1684,7 +1692,7 @@ NODE_0_4_SHAPES: list[dict[str, object]] = [
             "experiment.planned_shares: the planned shares don't add to 1. The run checks "
             "each group's share against them as written.",
         ],
-        "hash": "0bc5b1cae4456e74ba8de4c03b1f0e90609efba6cfba36d9b41453771f7123e5",
+        "hash": "2b36199991c4af423c046ee9a860fa2d63319621a7a0355ff975b509ed4d5f86",
     },
     {
         "problems": [],
@@ -1692,22 +1700,22 @@ NODE_0_4_SHAPES: list[dict[str, object]] = [
             "forecast.horizon: 60 is outside 4 to 52, the range it is made for. The run uses "
             "it as written.",
         ],
-        "hash": "2f348901a9874fe6682878d86933c1fa6344fd8d1a8a7b438c0ab3d807b5ec94",
+        "hash": "ef7fb2a3c4bf39e991544d53fe143d180785ca3b1483f332c87d3e4c9920fb02",
     },
     {
         "problems": [],
         "warnings": [],
-        "hash": "d523aea8fb25bc1a35f64c78e077efc1475f41ec83a386ba059e9965ac388bd4",
+        "hash": "c6183edaef9b48ce2985a9852bba8089c78a63a153bcd94b2a7f021de5c18b8d",
     },
     {
         "problems": [],
         "warnings": [],
-        "hash": "76ea65c5830ed5b08a539b6f87d92aeb81b6ea482ff4a4f6d0c8e11d98d40854",
+        "hash": "f87d1f96bae8587b0f85e80eca925fce79f2771ea0e8b65993c2ea3943101cad",
     },
     {
         "problems": [],
         "warnings": [],
-        "hash": "4722c8b10f51d68dd2c4a8f33b609e89b0effece7c0ab050c8c7726d9a451095",
+        "hash": "052640cded9048fa0d3a8bc9e29752778b7baa1154ad9f24cb9a837d4df8cc71",
     },
 ]
 NODE_0_4_PROBLEMS: list[dict[str, object]] = [
@@ -2070,7 +2078,7 @@ NODE_LINKS: list[dict[str, object]] = [
     {
         "problems": [],
         "warnings": [],
-        "hash": "344b0a344c0cb282ae4e93eda4e53a79b286f38c80a1b1dd0ea96e72834b7803",
+        "hash": "2a868b7da49f328af5586a5468f13c01106e7c538de9145089ff5a6597d37c51",
     },
     {
         "problems": [

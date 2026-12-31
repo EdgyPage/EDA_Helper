@@ -173,6 +173,10 @@ def _reason_of_the_run(model: ReplayedModel, card: dict[str, object] | None,
         if model.follow_up and model.row == BASELINE_ROW:
             return _ONLY_A_YARDSTICK
         return _NOT_SAVED
+    if model.is_of_category:
+        return (f"it is only for the rows where {model.fitted['segment_rule']}, and a script "
+                "that predicts for one category alone can't be written yet. Use the "
+                "all-rows model")
     if not model.dataset_used["sources"]:
         return PREPARED_BEFORE_SCRIPTS
     for dataset in (model.dataset, *model.links_read()):

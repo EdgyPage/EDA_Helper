@@ -50,7 +50,7 @@ from .report_topics import NO_HYPOTHESIS_REASON, setting_reason
 from .run_plan import BLANKET_SOURCE
 from .segments import SEGMENT_TEST_METHOD, ranked_rows_of
 from .run_file import fits_models, target_name
-from .steps_explore import MODELS_PROFILE, _target_columns_of
+from .steps_explore import CATEGORY_PROFILE, MODELS_PROFILE, _target_columns_of
 from .steps_explore_dataset import LINKS_RECORD
 from .steps_explore_grid import MISSINGNESS, MISSINGNESS_ENTRY
 from .steps_explore_model_intervals import PREDICTION_INTERVALS
@@ -517,7 +517,9 @@ def _linked_columns_of(inputs: StepInputs, profiles: list[dict[str, object]]) ->
     if MODELS not in inputs.earlier:
         return list(dict.fromkeys(columns))
     for artifact in inputs.earlier[MODELS].artifacts:
-        if artifact.id.startswith(f"{MODELS_PROFILE}-"):
+        if artifact.id.startswith((f"{MODELS_PROFILE}-", f"{CATEGORY_PROFILE}-")):
+            if "named_column" in artifact.data:
+                columns.append(artifact.data["named_column"]["name"])
             for feature in artifact.data.get("features", []):
                 columns.extend(feature["names"])
             columns.extend(artifact.data.get("interaction_names", []))

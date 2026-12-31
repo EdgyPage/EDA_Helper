@@ -38,6 +38,30 @@ removes. `suite.rounds` says which of these run:
   has no rank. It can make up to 3 times the fits. Choose this when a shorter list matters more to
   you than the time.
 
+`suite.routing` says whether parts of the rows get a search of their own:
+
+- The name of a category column, such as `"site"`: one search on every row, whose models read that
+  column, and one on the rows of each of its categories, whose models read no other row and not that
+  column. What a search learns, such as fills, power transforms and bins, it learns from its own
+  Training rows.
+- `"off"`: one search, of every row.
+- `"auto"`, the default: the same as `"off"` for now, since the search doesn't yet look for such
+  parts by itself.
+
+With a column named:
+
+- **Rows a category needs:** at least 400 Training rows and one Validation row that hold the
+  Target. For a yes/no Target, at least 40 of those Training rows and one of those Validation
+  rows must have the rarer outcome. The run log says why any other category has no search.
+- **What you get:** a Model card and a Replay script for each category's leading model. The table
+  `table:category-searches-<Target>` puts its loss beside that of the all-rows model, the one
+  the search on every row ends with, on the same Validation rows.
+- **What the run doesn't choose:** between a category's model and the all-rows model. The
+  all-rows model serves every row, and Segments and Confirmation read that one alone.
+- **What it costs:** the Run plan's table `table:run-plan-category-searches` says, for Grouping
+  columns only.
+- **A time until an event** has no search, so its rows aren't split.
+
 These aren't the halving rounds, in which successive halving fits promising candidates again
 on larger samples.
 

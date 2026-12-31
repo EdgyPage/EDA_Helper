@@ -34,7 +34,7 @@ from .run_log.actions import PERSON, SEARCH_STEPS, TOOLBOX, log_contents_text
 from .run_log.log import number_and_name_of, sources_of_link, standing_rows
 from .run_file import SETTINGS
 from .run_plan import LEADERBOARD_PREFIX, LEAVE_OUT_PREFIX
-from .steps_explore_run_log import RANKED_BY
+from .steps_explore_run_log_search import RANKED_BY
 from .text import number_text, signed_number_text
 from .wording import count_of, joined_as_list
 
@@ -333,7 +333,7 @@ def _listed(rows: list[LogRow], links: report.ReportLinks) -> str:
     for row in rows:
         # A model picked for several classes is a pick for each.
         about = row.number
-        if row.model and row.action != "model_picked":
+        if row.action in _OUTCOMES and row.action != "model_picked":
             about = (row.target, row.model)
         elif _proposal_of(row):
             about = _proposal_of(row)

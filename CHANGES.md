@@ -71,7 +71,29 @@ comes first. The version is the one `eda_helper/version.txt` names.
   `table:run-plan-category-searches`.** For each Target and Grouping column it gives the number of
   searches (one for each category and one on all rows), how many times the work of the one search
   on all rows they take together, and their expected time once a run has finished in the Study.
-- **No run makes these searches yet,** and no model, score or pick changes.
+- **It counts the categories a run would search:** those with enough rows, as below.
+
+### A search for each category you name
+
+- **`suite.routing` names a category column, such as `"site"`,** and explore then makes one search
+  on every row, whose models read that column, and one on the rows of each of its categories. The
+  Dashboard has a field for it. `"off"` makes the one search on every row. `"auto"`, the default, does the
+  same for now. The run log names the column, or says that `"auto"` acts as `"off"`. With `"off"` it
+  adds nothing.
+- **A category needs enough rows:** at least 400 Training rows and one Validation row that hold the
+  Target. For a yes/no Target, at least 40 of those Training rows and one of those Validation rows
+  must have its rarer outcome. The run log names each category without a search, says why, and says
+  that the all-rows model, the one the search on every row ends with, serves it.
+- **Each category's leading model has a number, a Model card and a Replay script,** and every fit its
+  search tried is in `model-register.csv`, with its rule, such as `site is north`. Its files are in a
+  folder of its own, such as `models/order_value/branch-2`.
+- **The new table `table:category-searches-<Target>` puts each category's model beside the all-rows
+  model,** with both losses on the same Validation rows, whichever wins. The run doesn't choose
+  between them yet: the all-rows model is still the one it picks, checks on Confirmation and
+  reads in Segments. A category's model has no script that predicts new rows.
+- **A column that can't be split by is refused in the Run plan,** by name, with why: one that isn't in the
+  Target's Clean dataset, one of numbers or dates, the Target, the Unit key, or one the Causal graph
+  leaves out.
 
 ### Explore's pages say only what is so
 

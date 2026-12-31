@@ -72,6 +72,9 @@ ROWS_FILE = "rows.csv"
 MODELS_READ = "models_read:"
 # How its column of a Target's Units starts, where prepare kept a row's copies as one Unit.
 SPLIT_UNIT = "split_unit:"
+# How its column starts that numbers the category search each row is of, for a Target whose rows
+# were split by a category.
+BRANCH_BY = "branch:"
 # The same for a run of describe that read a capability.
 SPLIT_UNITS = "split_units"
 REPORT_PREFIX = "report-"
@@ -183,6 +186,12 @@ STEPS = {step.function.__name__: step for step in (
               "models on the same rows, so the file also marks the rows this model read "
               "(`read_by`), and those read by the baseline it is measured against "
               "(`baseline_read_by`)."),
+    _Step(function=functions.keep_branch_rows, reads="packet / ROWS_FILE, split", gives="",
+          why="Keep the rows of one category alone. This model is of that category's own "
+              "search, which read no other row: every step below learns from its Training "
+              "rows, and the scores are on its Validation rows. The file's column `branch_by` "
+              "gives the number of the search each row belongs to, and `branch` is this "
+              "one's number."),
     _Step(function=functions.load_cleaning_scripts, reads="packet, split, differences",
           gives="",
           why="Load each Cleaning script, the Study's own code that changed the Raw data "

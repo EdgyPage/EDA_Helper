@@ -44,8 +44,9 @@ from .read import SOURCE_ROWS_FILE, sources_and_rows
 from .records import LineageEntry, LogRow, StepInputs, StepResult
 from .refusals import refuse
 from .replay_recipe import (GUIDE_ENTRY, README_FILE, REPLAY_FOLDER, _artifact_data_of,
-                            modelled_targets, rows_mark_of, write_replay_scripts)
-from .replay_script import REPORT_PREFIX, ROWS_FILE, SPLIT_UNIT, SPLIT_UNITS
+                            category_rows_mark_of, modelled_targets, rows_mark_of,
+                            write_replay_scripts)
+from .replay_script import BRANCH_BY, REPORT_PREFIX, ROWS_FILE, SPLIT_UNIT, SPLIT_UNITS
 from .report_decided import NO_LOG, page_of_each_life, resolve_life_links
 from .report_decided import KEY as DECIDED
 from .report_evidence import Evidence, EvidenceIndex, artifact_evidence
@@ -68,8 +69,9 @@ from .run_file import hash_of_file
 from .run_summary import (REQUIREMENTS_FILE, VERSIONS_FILE, requirements_text,
                           software_versions)
 from .steps_describe import CAPABILITY_READ_ID
-from .steps_explore import SEED
-from .steps_explore_model_replay import _model_rows_again_of, _network_curve_rows_of
+from .steps_explore import CATEGORY_PROFILE, SEED
+from .steps_explore_model_replay import (_model_rows_again_of, _network_curve_rows_of,
+                                         is_in_category)
 from .steps_explore_model_rows import _shared_scoring_rows
 from .steps_explore_model_time_to_event import followed_rows_mark_of
 from .steps_explore_run_log import CONFIRMED_SCORES, units_with_copies_of
@@ -246,7 +248,36 @@ def _row_places_of(origin: CleanOrigin, inputs: StepInputs,
         if units is not None:
             is_own = profile["dataset"] == origin.folder.name
             places[f"{SPLIT_UNIT}{profile['target']}"] = units if is_own else ""
+        categories = _category_records_of(inputs, str(profile["target"]))
+        if categories:
+            _mark_categories(places, inputs, profile, categories,
+                             is_own=profile["dataset"] == origin.folder.name)
     return places
+
+
+def _category_records_of(inputs: StepInputs, target: str) -> list[dict[str, object]]:
+    """The models step's record of each category's own search of `target`."""
+    return [artifact.data for artifact in inputs.earlier["models"].artifacts
+            if artifact.id.startswith(f"{CATEGORY_PROFILE}-")
+            and artifact.data["target"] == target]
+
+
+def _mark_categories(places: pd.DataFrame, inputs: StepInputs, profile: dict[str, object],
+                     categories: list[dict[str, object]], *, is_own: bool) -> None:
+    """Add to `places`, the rows of one Clean dataset, the number of the category search each is
+    of, 0 for none, and whether that search's models read it, from the record of each of the
+    `categories`. No row is of two, so one column of each serves them all. Where the dataset
+    isn't the Target's own (`is_own`), no row is of any."""
+    number_of_row = np.zeros(len(places), dtype=np.int64)
+    is_read = np.zeros(len(places), dtype=bool)
+    if is_own:
+        for setup in categories:
+            inside = is_in_category(inputs.study_folder, profile, setup["category"])
+            number_of_row[inside] = setup["category"]["number"]
+            is_read |= _rows_models_read(inputs, profile, setup)[rows_mark_of(
+                str(profile["target"]))]
+    places[f"{BRANCH_BY}{profile['target']}"] = number_of_row
+    places[category_rows_mark_of(str(profile["target"]))] = is_read
 
 
 def _rows_models_read(inputs: StepInputs, profile: dict[str, object],

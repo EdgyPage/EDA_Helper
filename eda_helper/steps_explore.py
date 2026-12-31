@@ -151,6 +151,8 @@ PROFILE = "profile:explore"
 # A Target's lists of Predictors, the models added and those suite.only chose, which models
 # writes for 7 and 8.
 MODELS_PROFILE = "profile:models"
+# The same record of each category's own search, before a Target's name and a branch's label.
+CATEGORY_PROFILE = "profile:category-models"
 # A Target's search path, which models writes for its Report: each stage's trials, the
 # halving's rounds, the best Validation score by scores asked for, and the candidates and
 # budget.
@@ -325,6 +327,22 @@ def _raw_columns_of(lineage: list[LineageEntry], name: str) -> list[str]:
 def _profile_of(earlier: dict[str, StepResult], target: str) -> dict[str, object]:
     """What step 2 wrote about `target`."""
     return artifact_of(earlier[STEP_TWO], artifact_id_of(PROFILE, target)).data
+
+
+def _with_named_column(profile: dict[str, object], setup: dict[str, object]
+                       ) -> dict[str, object]:
+    """`profile` as the models step read it: where `suite.routing` named a column that the
+    Objective doesn't offer, the models' record `setup` holds how it was read (`named_column`),
+    and it is a Predictor beside the others."""
+    named = setup.get("named_column")
+    if named is None or named["name"] in profile["predictors"]:
+        return profile
+    name = named["name"]
+    return {**profile, "predictors": [*profile["predictors"], name],
+            "types": {**profile["types"], name: named["type"]},
+            "top_levels": {**profile["top_levels"], **named["top_levels"]},
+            "raw_columns": {**profile["raw_columns"], name: named["raw_columns"]},
+            "named_column": named}
 
 
 def _branch_of(profile: dict[str, object]) -> Branch:

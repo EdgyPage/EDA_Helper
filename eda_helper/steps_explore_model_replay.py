@@ -7,10 +7,12 @@ from __future__ import annotations
 from dataclasses import replace
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 from . import bayesian_network, intervals, steps_explore_search
 from .artifacts import artifact_id_of, artifact_of
+from .branch import Branch
 from .checkpoints import inner_part
 from .clean_dataset import TRAINING
 from .graph import read_causal_graph
@@ -19,8 +21,10 @@ from .model_cards import (
 )
 from .records import StepInputs, StepResult
 from .refusals import Refused, refuse
+from .segments import RowIndex, SegmentCondition
 from .steps_explore import (
     MODELS_PROFILE, SEED, WITH_INTERACTIONS, _column_types_of, _opened_columns,
+    _with_named_column,
 )
 from .steps_explore_features import _rote_inputs
 from .steps_explore_interactions import (
@@ -41,8 +45,14 @@ from .suite_models import (
 def _replay_model_columns(study_folder: Path, profile: dict[str, object],
                           setup: dict[str, object], *, level: float
                           ) -> dict[str, pd.Series]:
-    """Read the original columns and replay the feature settings saved by the models step."""
+    """Read the original columns, those of a category's own search marked as its models read
+    them, and replay the feature settings saved by the models step."""
+    profile = _with_named_column(profile, setup)
     columns = _model_columns_of(study_folder, profile, setup["predictor_sets"])
+    category = setup.get("category")
+    if category is not None:
+        columns = Branch(target=str(profile["target"]), rows=is_in_category(
+            study_folder, profile, category)).marked_columns_of(columns)
     summaries = setup.get("search", {}).get("summaries", [])
     if summaries:
         columns |= _opened_columns(study_folder, profile, summaries)
@@ -71,6 +81,17 @@ def _replay_model_columns(study_folder: Path, profile: dict[str, object],
                              *replay.warnings]))
         columns.update(replay.columns)
     return columns
+
+
+def is_in_category(study_folder: Path, profile: dict[str, object],
+                   category: dict[str, object]) -> np.ndarray:
+    """Whether each row of the Clean dataset is in the `category` of a models step's
+    record."""
+    index = RowIndex(study_folder / str(profile["dataset"]), None)
+    rows = np.zeros(profile["rows"], dtype=bool)
+    rows[index.rows_of([SegmentCondition(column=category["column"],
+                                         levels=[category["level"]])])] = True
+    return rows
 
 
 def _plain_rows_again_of(study_folder: Path, profile: dict[str, object],

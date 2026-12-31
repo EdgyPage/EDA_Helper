@@ -79,6 +79,7 @@ from pathlib import Path
 from . import artifacts, cache, clean_dataset, column_types, costs, graph_menu, page
 from . import report_explore_shared, rules, run_file, run_plan, steps_effects, suite_models
 from . import workflows
+from .branch import FEWEST_TRAINING_ROWS
 from .forecasting import TOP_LEVELS
 from .paths import DASHBOARD, PACKET_FOLDER, TOOLBOX_FOLDER
 from .records import StepInputs
@@ -530,6 +531,13 @@ SUITE_MODEL_FIELDS = [
           f'The default, {SUITE_DEFAULTS["coverage"]}, asks the interval to cover '
           f'{SUITE_DEFAULTS["coverage"]:.0%} of future outcomes. Use a number from '
           f"{COVERAGE_MIN} to {COVERAGE_MAX}."),
+    field("routing", "A search for each category", "text",
+          'Type the name of a category column, such as site, for a search on the rows of each '
+          'of its categories, beside the one on every row. A category needs at least '
+          f'{FEWEST_TRAINING_ROWS} Training rows that hold the Target. The Run plan says what '
+          'the searches cost, for Grouping columns only. "off" makes the one search on every '
+          'row, and so does "auto", the default, for now: it doesn\'t yet look for such parts '
+          'of the rows by itself.'),
 ]
 
 
@@ -2294,6 +2302,9 @@ function searchProblems(suite) {
   if (!isNumber(suite.coverage)) {
     problems.push(checkSentence('number', {label: 'suite.coverage',
       value: jsonOf(suite.coverage)}));
+  }
+  if (!isText(suite.routing)) {
+    problems.push(checkSentence('routing', {value: jsonOf(suite.routing)}));
   }
   if (Array.isArray(suite.add)) {
     for (const name of suite.add.filter(isText)) {

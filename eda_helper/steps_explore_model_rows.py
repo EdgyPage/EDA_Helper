@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
+from functools import partial
 from itertools import chain, compress
 from pathlib import Path
 
@@ -65,11 +66,26 @@ class FitCheckpoints:
     model on a list of Predictors, by their names, from a file that still has that hash, or
     None, given the fit's number too, which its file is named by. Without a run folder nothing
     is kept. The later steps get only `load`, so a fit made there leaves the models step's files
-    and Checkpoints untouched."""
+    and Checkpoints untouched. `branch` is the label of the branch whose fits these are, "" for
+    a Target's first."""
 
     run_folder: Path | None
     save: Callable[[str, FittedModel], str] | None = None
     load: Callable[[str, str, str, str, int | None], FittedModel | None] | None = None
+    branch: str = ""
+
+    def of_branch(self, branch: Branch) -> FitCheckpoints:
+        """The same for the fits of `branch`, apart from every other branch's: two branches fit
+        the same model on lists of the same name."""
+        if not branch.label:
+            return self
+        save, load = (None if each is None else partial(each, branch=branch.label)
+                      for each in (self.save, self.load))
+        return replace(self, save=save, load=load, branch=branch.label)
+
+    def scope_of(self, target: str) -> tuple[str, ...]:
+        """What names the Checkpoints of these fits of `target`."""
+        return ("fits", target, self.branch) if self.branch else ("fits", target)
 
 
 def _fit_with_shared_sample(fit: FittedModel, rows: ModelRows) -> FittedModel:
@@ -124,7 +140,8 @@ class TargetFits:
             fitted["class_balance"] = candidate["class_balance"]
             if candidate.get("straightened"):
                 fitted["straightened"] = candidate["straightened"]
-        kept = ModelsCheckpoints(run_folder=self.saved.run_folder, scope=("fits", rows.target))
+        kept = ModelsCheckpoints(run_folder=self.saved.run_folder,
+                                 scope=self.saved.scope_of(rows.target))
         return kept, self.designs.of(rows, rows.predictor_sets[set_name], fitted)
 
     def read(self, row: ModelRow, rows: ModelRows, set_name: str, *,

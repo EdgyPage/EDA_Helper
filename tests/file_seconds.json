@@ -47,6 +47,7 @@
   "tests/toolbox/test_best_level.py": 2.9,
   "tests/toolbox/test_cache.py": 7.4,
   "tests/toolbox/test_capability.py": 2.1,
+  "tests/toolbox/test_category_searches.py": 223.7,
   "tests/toolbox/test_chart_contract.py": 5.5,
   "tests/toolbox/test_charts_distributions.py": 2.5,
   "tests/toolbox/test_charts_experiment.py": 3.3,

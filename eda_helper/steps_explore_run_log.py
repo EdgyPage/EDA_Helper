@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import chain
 from pathlib import Path
 
@@ -17,10 +17,12 @@ import pandas as pd
 from . import features, text_features
 from .artifacts import artifact_id_of, artifact_of
 from .augmentation import _WORKING_BYTES as BALANCE_BYTES
+from .branch import CategorySplit
 from .cache import read_column_index
 from .clean_dataset import (LEFT_OUT_COLUMN, PARTS, SPLIT_COLUMNS, WEIGHT_COLUMN, CleanOrigin,
                             open_clean_dataset, read_clean_origin, read_split_units)
 from .comparing import SCORES_PREFIX
+from .fit_numbers import fits_of
 from .intervals import confidence_of, interval_ends_of, resamples_of
 from .missing_data import FILL_PROPOSAL_PREFIX
 from .model_cards import SMOTE_NEIGHBOURS, full_name_of, model_id_of, script_choices_of
@@ -39,15 +41,15 @@ from .run_summary import software_versions
 from .moves import PREPARATION_STAGE
 from .search import EVERY_PREDICTOR, budget_minutes_of, budget_text, loss_name_of
 from .search_comparisons import AS_IS
-from .segments import ranked_rows_of
 from .split import unit_codes_for
-from .steps_explore import (GRAPH_COLUMNS, MODELS_PROFILE, NODE_GAINS, PROFILE, RULED_OUT, SEED,
+from .steps_explore import (GRAPH_COLUMNS, MODELS_PROFILE, NODE_GAINS, PROFILE, SEED,
                             STEP_TWO, _branch_of)
 from .steps_explore_features import FEATURE_PROPOSAL_PREFIX, FEATURE_TABLE
 from .steps_explore_interactions import INTERACTION_TESTS
 from .steps_explore_run_log_search import (
-    cards_of, decisions_on_fits, kept_decision_of, log_branch, log_judged_models, log_search,
-    log_set, log_steps, log_tried_fits, search_list_of, settings_of, taken_cards_of,
+    cards_of, decisions_on_fits, kept_decision_of, log_branch, log_judged_models, log_picks,
+    log_search, log_set, log_split, log_steps, log_tried_fits, search_list_of, settings_of,
+    taken_cards_of,
 )
 from .steps_explore_search import SearchedBranch
 from .steps_prepare import PreparedChange, _changes_made_of, _kind_and_settings_of
@@ -55,7 +57,7 @@ from .suite_models import (
     ELASTIC_NET_FOLDS, QUANTILE_SAMPLE_ROWS, SVM_C, SVR_C, SVR_EPSILON, TREE_LEAF_ROWS,
     TIME_TO_EVENT, TREE_LEAF_SHARE, ModelRows, TimeToEventFit,
 )
-from .text import number_text, signed_number_text
+from .text import number_text
 from .wording import as_sentence, count_of, joined_as_list
 
 # How the id of the record of the links onto a Clean dataset starts, before its name.
@@ -76,11 +78,6 @@ _ASKED_FOR = ("days between dates", "holidays", "lags and rolling windows", feat
 # were learned on Training rows, which a script learns again.
 _GIVEN_SETTINGS = ("threshold", "length", "dates", "pairs", "stop_words", "radius_km", "sites",
                    "cuts")
-# The scores a leaderboard ranks by, in words: the first, then the one that breaks its ties.
-# Each has whether a larger one is better; None where the nearest to 0 is.
-RANKED_BY = (("harrell_c", "Harrell's C", True), ("median_error", "median error", False),
-              ("p90_error", "90th-percentile error", False), ("auc", "AUC", True),
-              ("calibration", "calibration", None))
 
 
 # --- The Run plan and the dataset -------------------------------------------------------------
@@ -257,11 +254,18 @@ def _log_target(rows: list[LogRow], profile: ArtifactData) -> None:
                   parameters={"target_type": read["target_type"], "unit_key": read["unit_key"],
                               "time_to_event": read["time_to_event"]},
                   reason="The Run file's Objective names this Target.")
-    for name, kept in read["top_levels"].items():
+    log_levels_kept(rows, read["target"], read["top_levels"], profile.id)
+
+
+def log_levels_kept(rows: list[LogRow], target: str, top_levels: dict[str, dict[str, object]],
+                    evidence: str) -> None:
+    """Add a row for each category of `top_levels` that `target`'s models read by its most
+    common levels."""
+    for name, kept in top_levels.items():
         levels = count_of(len(kept["levels"]), "most common level")
         in_bulk = ", made in bulk," if kept["in_bulk"] else ""
-        record_action(rows, "levels_kept", by=PERSON, target=read["target"], column=name,
-                      evidence=profile.id,
+        record_action(rows, "levels_kept", by=PERSON, target=target, column=name,
+                      evidence=evidence,
                       parameters={"levels": kept["levels"], "other": kept["other"]},
                       reason=f"A person's Decision in prepare{in_bulk} kept its {levels}. The "
                              "rest are read as "
@@ -293,16 +297,20 @@ def _log_not_offered(rows: list[LogRow], inputs: StepInputs, read: dict[str, obj
 # --- The models -------------------------------------------------------------------------------
 
 
-def log_models(inputs: StepInputs, profile: dict[str, object], searched: SearchedBranch
-               ) -> None:
+def log_models(inputs: StepInputs, profile: dict[str, object], searched: SearchedBranch,
+               split: CategorySplit | None = None) -> None:
     """Add to the `searched` branch's result, one Target's models, a row for each thing chosen
     on the way to them: what they read, the search and its rounds, step by step too, each fit
     tried, each model with its scores, the model picked, the set it makes, each warning and
-    what each Node adds."""
+    what each Node adds. Where a `split` follows, its row comes after the search's steps."""
     rows, setup, result = searched.rows, searched.record, searched.result
     tried = searched.tried
     log = result.log_rows
     cards = cards_of(result)
+    named = setup.get("named_column")
+    if named is not None:
+        log_levels_kept(log, rows.target, named["top_levels"],
+                        artifact_id_of(MODELS_PROFILE, rows.target))
     _log_columns(log, inputs, profile, setup, cards, indicators={
         fill.indicator: fill.column for fill in rows.fills if fill.indicator is not None})
     decided = _decisions_that_made(result, inputs.run_file["decisions"])
@@ -316,21 +324,79 @@ def log_models(inputs: StepInputs, profile: dict[str, object], searched: Searche
     log_branch(log, searched.branch, profile, inputs.run_file, setup,
                target_type=rows.target_type, rows_by_part=rows_read,
                measure=loss_name_of(rows.target_type))
-    log_steps(log, searched.branch, tried)
+    place = log_steps(log, searched.branch, tried)
+    fits = fits_of(rows.target)
+    if split is not None:
+        log_split(log, searched.branch, split, place)
+        fits = fits_of(rows.target, without=split.opened)
     graph_rows_read = {}
     if any(card.get("causal_graph") for card in cards):
         graph_rows_read = _rows_by_part_of(rows.graph_rows)
     taken = taken_cards_of(cards, setup, tried)
-    log_tried_fits(log, rows.target, cards, decisions_on_fits(log, rows.target, tried, taken))
+    log_tried_fits(log, rows.target, cards,
+                   decisions_on_fits(log, rows.target, tried, taken, fits), fits)
     for card in cards:
         _log_fit(log, card, setup, graph_rows_read if card.get("causal_graph") else rows_read,
                  is_taken=taken.get(card["model"]) is card)
     log_judged_models(log, rows.target, setup, result)
     _log_scores(log, rows.target, cards, result, part="validation")
-    _log_picks(log, rows.target, result)
-    log_set(log, searched.branch, cards)
+    log_picks(log, rows.target, result)
+    log_set(log, searched.branch, cards, None if split is None else split.column)
     _log_warnings(log, rows.target, result)
     _log_node_gains(log, rows.target, result)
+
+
+def log_category_models(inputs: StepInputs, profile: dict[str, object],
+                        searched: SearchedBranch, card: ArtifactData | None,
+                        scores: ArtifactData, *, place: int, parent: str, evidence: str,
+                        rows_by_part: dict[str, int]) -> list[LogRow]:
+    """The rows of the search of one category, the `searched` branch, opened at its `place`
+    under the branch `parent`: the branch, its steps and each fit tried; and of its leading
+    model, that of `card`, all a script needs to make it again, each row naming that model,
+    since the search of every row made its own features and fills. `evidence` is the id of the
+    record of its Predictors and choices, and `scores` its scores table. `rows_by_part` are its
+    rows among those the branch above reads."""
+    rows, setup, branch = searched.rows, searched.record, searched.branch
+    log: list[LogRow] = []
+    cards = [] if card is None else [card.data]
+    if card is not None:
+        # Each of these names its tables by the ids the first search's have.
+        _log_columns(log, inputs, profile, setup, cards, indicators={
+            fill.indicator: fill.column for fill in rows.fills if fill.indicator is not None})
+        decided = _decisions_that_made(searched.result, inputs.run_file["decisions"])
+        _log_features(log, inputs, profile, setup, decided)
+        _log_interactions(log, rows, setup, cards)
+        _log_what_is_read(log, rows.target, searched.result,
+                          inputs.run_file["columns"]["fills"], decided)
+        log = [replace(row, model=card.data["model_id"], evidence=evidence,
+                       reason=f"For the search where {branch.rule}: {row.reason}")
+               for row in log]
+    log_branch(log, branch, profile, inputs.run_file, setup, target_type=rows.target_type,
+               rows_by_part=rows_by_part, measure=loss_name_of(rows.target_type), place=place,
+               parent=parent)
+    log_steps(log, branch, searched.tried, place)
+    fits = fits_of(rows.target, branch=branch.identifier)
+    decided_on = {}
+    if card is not None:
+        decided_on = {fit["fit"]: kept_decision_of(card.data) for fit in fits
+                      if fit["stands"] and not fit["reason"]}
+    log_tried_fits(log, rows.target, cards, decided_on, fits)
+    for warning in searched.fits.warnings:
+        record_action(log, "warning_given", target=rows.target, evidence=evidence,
+                      model="" if card is None else card.data["model_id"],
+                      reason=as_sentence(f"Where {branch.rule}: {warning}"))
+    if card is None:
+        return log
+    _log_fit(log, card.data, setup, _rows_by_part_of(rows), why_kept=(
+        f"Of the fits of this search, {card.data['model_id']} ranks first on the Validation "
+        f"rows where {branch.rule}, so that one has a Model card."))
+    record_action(log, "model_scored", target=rows.target, model=card.data["model_id"],
+                  evidence=scores.id, parameters={
+                      "part": "validation",
+                      "scores": published_scores_of({"validation": scores.data}, card.data)},
+                  reason=f"Scored on the validation part's rows where {branch.rule}, which it "
+                         "wasn't fitted on.")
+    return log
 
 
 def _decisions_that_made(result: StepResult, decisions: dict[str, dict[str, object]]
@@ -383,11 +449,11 @@ def log_time_to_event_models(inputs: StepInputs, profile: dict[str, object],
     log_branch(log, branch, profile, inputs.run_file, {"added": [], "only": chosen},
                target_type=TIME_TO_EVENT, rows_by_part=rows_read,
                measure="negative of Harrell's C, so a lower loss is a higher C")
-    log_tried_fits(log, target, cards, {})
+    log_tried_fits(log, target, cards, {}, fits_of(target))
     for card in cards:
         _log_fit(log, card, {}, rows_read)
     _log_scores(log, target, cards, result, part="validation")
-    _log_picks(log, target, result)
+    log_picks(log, target, result)
     log_set(log, branch, cards)
     _log_warnings(log, target, result)
 
@@ -767,21 +833,24 @@ def _log_constants(log: list[LogRow], inputs: StepInputs, target: str) -> None:
 
 
 def _log_fit(log: list[LogRow], card: dict[str, object], setup: dict[str, object],
-             rows_read: dict[str, int], *, is_taken: bool = False) -> None:
+             rows_read: dict[str, int], *, is_taken: bool = False, why_kept: str = "") -> None:
     """Add the row of one fit: all of its Model `card` that a script needs to fit it again, and
-    how many rows of each part it read. `is_taken` says the search took it for its model."""
+    how many rows of each part it read. `is_taken` says the search took it for its model, and
+    `why_kept` why it has a card, where that is neither this nor being a plain fit."""
     predictors = [each["name"] for each in card["predictors"]]
     fills = setup.get("fills", {})
     space = card.get("neighbour_space", {})
     search_list = search_list_of(card, setup)
-    why_kept = "The run gives each plain fit, one the search didn't choose, a Model card."
+    if not why_kept:
+        why_kept = ("The run gives each plain fit, one the search didn't choose, a Model "
+                    "card.")
     if is_taken:
         # The fits it was taken over give this reason too, so it names the model.
         why_kept = (f"Of its fits of {card['model']}, the search took {card['model_id']}, so "
                     "that one has a Model card.")
-    numbered = {}
+    numbered = {name: card[name] for name in ("branch", "segment_rule") if name in card}
     if card.get("number") is not None:
-        numbered = {"fit": card["number"], "full_name": card["full_name"],
+        numbered |= {"fit": card["number"], "full_name": card["full_name"],
                     "decision": kept_decision_of(card)}
     record_action(
         log, "model_fitted", target=card["target"], model=card["model_id"],
@@ -829,8 +898,9 @@ def name_weight_files(log: list[LogRow], model: str, paths: list[str]) -> None:
 def log_confirmation(target: str, inputs: StepInputs, result: StepResult) -> None:
     """Add to the Confirmation step's `result` a row for the scores of each model of `target`
     checked there."""
-    _log_scores(result.log_rows, target, cards_of(inputs.earlier["models"]), result,
-                part="confirmation")
+    # A category's own model isn't checked there, and can share a row and list with one that is.
+    cards = [card for card in cards_of(inputs.earlier["models"]) if "branch" not in card]
+    _log_scores(result.log_rows, target, cards, result, part="confirmation")
 
 
 def _log_scores(log: list[LogRow], target: str, cards: list[dict[str, object]],
@@ -878,93 +948,6 @@ def published_scores_of(scores: dict[str, pd.DataFrame], card: dict[str, object]
                 if math.isfinite(score["value"]):
                     published.append(score)
     return published
-
-
-def _log_picks(log: list[LogRow], target: str, result: StepResult) -> None:
-    """Add a row for the first model of each of the Target's leaderboards, one for each class
-    of a Target of several, which says so where no model was shown to beat the baseline."""
-    start = artifact_id_of("table:leaderboard", target)
-    class_of = _class_of_each_board(target, result)
-    for board in result.artifacts:
-        if (board.id == start or board.id.startswith(f"{start}-")) and len(board.data):
-            first = board.data["model_id"].iloc[0]
-            note = _against_baseline_text_of(target, board.data, result)
-            opening, parameters = first, {}
-            if board.id in class_of:
-                parameters = {"class": class_of[board.id]}
-                opening = f"For the class {class_of[board.id]}, {first}"
-            record_action(log, "model_picked", target=target, model=first, evidence=board.id,
-                          parameters=parameters,
-                          reason=f"{opening} ranks first on Validation, the part that chooses "
-                                 f"the model. {_lead_text_of(board.data)} {note}".strip())
-
-
-def _class_of_each_board(target: str, result: StepResult) -> dict[str, str]:
-    """The class each leaderboard of a Target of several is for, by the leaderboard's id."""
-    scores = artifact_of(result, artifact_id_of(SCORES_PREFIX, target), missing_ok=True)
-    if scores is None or "class" not in scores.data:
-        return {}
-    labels = [str(label) for label in scores.data["class"].dropna().unique() if label != ""]
-    return {artifact_id_of("table:leaderboard", target, label): label for label in labels}
-
-
-def _lead_text_of(board: pd.DataFrame) -> str:
-    """How far the first model of a leaderboard is ahead of the next one, by the score that
-    ranks them, or that they tie, and whether their intervals overlap."""
-    leading, *breakers = [ranked for ranked in RANKED_BY if ranked[0] in board]
-    ranked = ranked_rows_of(board)
-    first = ranked.iloc[0]
-    column, words, larger_is_better = leading
-    own = number_text(first[column])
-    if len(ranked) == 1:
-        return f"Its {words} is {own}. No other model has a rank."
-    second = ranked.iloc[1]
-    name = second["model_id"]
-    if not math.isfinite(second[column]):
-        return f"Its {words} is {own}. The next model, {name}, has none."
-    if math.isclose(first[column], second[column], rel_tol=1e-9):
-        return _tie_text_of(first, second, f"Its {words}, {own}, ties with that of {name}",
-                            breakers)
-    apart = signed_number_text(abs(first[column] - second[column]))
-    better = "higher" if larger_is_better else "lower"
-    text = (f"Its {words} is {own}. The next model, {name}, has {number_text(second[column])}, "
-            f"so the first is {apart} {better}")
-    if not second["tied_with_winner"]:
-        text = f"{text}, which is better."
-    else:
-        text = (f"{text}. Their intervals overlap, so this doesn't show that the first is the "
-                "better model.")
-    return text
-
-
-def _tie_text_of(first: pd.Series, second: pd.Series, opening: str,
-                 breakers: list[tuple[str, str, bool | None]]) -> str:
-    """`opening`, that the two first models tie, and what put the `first` before the `second`:
-    one of the `breakers`, or only the order they were fitted in."""
-    for column, words, _ in breakers:
-        held = [float(row[column]) for row in (first, second)]
-        if all(map(math.isfinite, held)) and not math.isclose(*map(abs, held), rel_tol=1e-9):
-            nearest = "nearer 0" if column == "calibration" else "smaller"
-            return (f"{opening}. The first has the {nearest} {words}, "
-                    f"{signed_number_text(held[0])} against {signed_number_text(held[1])}.")
-    return f"{opening}, and no other score it is ranked by differs. It was listed first."
-
-
-def _against_baseline_text_of(target: str, board: pd.DataFrame, result: StepResult) -> str:
-    """What the run showed of the Target's models against the baseline, as a sentence: nothing
-    to say where one was shown to beat it."""
-    if "harrell_c_low" in board:
-        # The baseline gives every Unit the same risk, so its Harrell's C is 0.5.
-        if (board["harrell_c_low"] > 0.5).any():
-            return ""
-        return ("No model was shown to beat the baseline: none has an interval for Harrell's C "
-                "wholly above the baseline's 0.5.")
-    judged = artifact_of(result, artifact_id_of(RULED_OUT, target), missing_ok=True)
-    if judged is None or not judged.data["models"]:
-        return "The search's rounds tested no model of this Target against the baseline."
-    if all(found["dropped"] for found in judged.data["models"]):
-        return "No model was shown to beat the baseline."
-    return ""
 
 
 def _log_warnings(log: list[LogRow], target: str, result: StepResult) -> None:

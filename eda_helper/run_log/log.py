@@ -26,7 +26,7 @@ import numpy as np
 from ..records import Decision, LogRow, Proposal
 from ..refusals import refuse
 from ..wording import joined_as_list
-from .actions import ACTIONS, COLUMNS, PERSON, SEARCH_STEPS, TOOLBOX
+from .actions import ACTIONS, COLUMNS, OF_ONE_SEARCH, PERSON, SEARCH_STEPS, TOOLBOX
 from .lineage import decision_in
 
 LOG_FILE = "run-log.csv"
@@ -289,8 +289,9 @@ def follow_model(rows: list[LogRow], model: str) -> list[LogRow]:
     """The `rows` that made the model `model`, by its number or its identifier, in order: its
     own, that of its fit, those about
     a column it reads or one that column was made from, and those about its whole Target or the
-    whole run. Of the search's steps and the sets, only those that name its fit are. A row a
-    later one replaced is left out."""
+    whole run. Of the search's steps and the sets, only those that name its fit are. What the
+    search of every row made or chose isn't about a model of a category's own search, whose
+    rows name it. A row a later one replaced is left out."""
     standing = standing_rows(rows)
     fitted = [row for row in standing if row.action == "model_fitted"
               and model in (row.model, *_numbered_names_in(row))]
@@ -307,6 +308,8 @@ def follow_model(rows: list[LogRow], model: str) -> list[LogRow]:
             columns.update([target, row.parameters["unit_key"]])
             if row.parameters["time_to_event"] is not None:
                 columns.update(row.parameters["time_to_event"].values())
+    if "branch" in fitted[0].parameters:
+        about = [row for row in about if row.model or row.action not in OF_ONE_SEARCH]
     return [row for row in about if row.model in names
             and (not row.column or row.column in columns)
             and _may_be_about_fit(row, fitted[0].parameters.get("fit"))]

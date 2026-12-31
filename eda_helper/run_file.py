@@ -137,7 +137,11 @@ newline, so the Dashboard computes the same hash from the same content.
   best on Validation without them first, with a warning outside 1 to 10; a number at or
   past the count of compared models fits every one. `coverage` is the share
   of future outcomes a prediction interval aims to cover, 0.9 by default, with a warning
-  outside 0.8 to 0.99.
+  outside 0.8 to 0.99. `routing` says whether parts of the rows get a search of their own. The
+  name of a category column, such as "site", asks for one search on every row, whose models
+  read that column, and one on the rows of each of its categories with enough of them, whose
+  models don't. "off" makes the one search on every row. "auto", the default, does the same
+  for now: it is kept for a search that finds such parts by itself.
 - `combinations`: new Predictors, each a `name`, an `operation` ("ratio" or "difference" of
   two columns in order, or "product" or "sum" of two or more) and its `columns`. Explore
   also accepts requests for combinations fitted on Training rows. Order the number before
@@ -1932,6 +1936,8 @@ def _search_problems(suite: dict[str, object]) -> list[str]:
     if not _is_round_trip_number(suite["coverage"]):
         problems.append(_sentence("number", label="suite.coverage",
                                   value=_json_of(suite["coverage"])))
+    if not _is_text(suite["routing"]):
+        problems.append(_sentence("routing", value=_json_of(suite["routing"])))
     if isinstance(suite["add"], list):
         for name in suite["add"]:
             if _is_text(name):
