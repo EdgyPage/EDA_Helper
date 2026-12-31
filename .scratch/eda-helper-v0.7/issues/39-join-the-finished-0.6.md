@@ -1,7 +1,7 @@
 # 39: Join the finished 0.6 with this plan
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: -
 
 **The first ticket.** It waits for 0.6 to be finished, for green CI on dev, and for the user's word to merge ([D01](../decisions.md#d01---where-the-planning-ends-provisional), [D45](../decisions.md#d45---one-map)).
@@ -35,3 +35,4 @@ This folder's tickets, `tests/toolbox/shaped_studies.py`, and whatever the merge
   - Where nothing is planted, 01's `measure.py` divides by a variance of rounding alone, and some figures are absurd (-10^27). They were never in a table's average. A later script should leave "caught" empty there.
 - 2026-12-30, **0.6 closed,** by its session's word, at `057bec1e`, with CI passed on all 16 jobs at `c5ef8efd`. Its last notes are merged. The readers' faults have [49](49-weekly-charts-say-which-weeks-they-hold.md) and [50](50-explore-pages-that-say-what-is-so.md), and the Copilot misses are in 20.
   - **For the user:** CI reads dev only when it is pushed, and `AGENTS.md` still names 0.6 as the build in progress.
+- 2026-12-30, maintainer, **done.** GitHub's tests passed on dev at 75109417, all 16 jobs, on the oldest and newest libraries.
