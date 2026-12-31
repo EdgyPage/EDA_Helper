@@ -18,6 +18,7 @@ In 53's search, with the order of effects and splits it takes, and with "both wa
 
 - **First, how often it happens.** The likeness of each Segment to the nearest one searched before it, by level. If hardly any come between 90% and 100%, say so and stop: there is nothing to save.
 - **Then the cut-off:** 1, 0.99, 0.98, 0.95, 0.9 and 0.8. For each, the fits and CPU saved, percent caught, the Segments found, and false finds.
+- **Three likenesses, side by side** ([D69](../decisions.md#d69---two-segments-can-be-alike-in-behaviour-and-not-only-in-rows)): the share of rows; the cosine of the two sets of rows; and the cosine of the two profiles. Which one best tells beforehand that a second search would have found the same model? Judge it by how far apart the two models' predictions are on the same rows. A profile from few rows is mostly noise, so give its cosine an interval.
 - **What stands in for the one passed over:** the near one's model as it is, or its effects fitted again on the new rows, which costs one fit.
 - **Rows are not all that counts.** Where a yes is rare, one more row can hold a tenth of them. Try the likeness of the rarer outcome's rows beside that of all rows, and take the lower.
 - **Where the edge is the answer:** a tipping point placed at row 500 or 501 is a question of place, and is settled by the scores of one split. Check that no cut-off moves a found place.

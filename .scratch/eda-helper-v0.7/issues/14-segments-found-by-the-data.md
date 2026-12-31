@@ -27,7 +27,7 @@ Design decisions · [D39](../decisions.md#d39---q4), [D41](../decisions.md#d41--
 - **A Segment ID and a results cache** ([D68](../decisions.md#d68---a-segment-id-a-results-cache-and-a-likeness-between-segments)), for the length of one Target's search:
   - *The ID is made from the rows,* a hash of the row positions in order, never from the rule's words. It leads to the rows, held once, and to every rule that reached them.
   - *The cache* is asked with the ID, the effects already applied (a set, so their order makes no new entry) and the kinds of model allowed. It holds the best model's number, its scores and what the search does next, and no fitted model or prediction.
-  - *Likeness:* a new Segment is set beside those already searched by the rows they share over the rows either has. Compare only with Segments near it in size. The nearest one and its likeness go in the Run log.
+  - *Likeness:* a new Segment is set beside those already searched by the rows they share over the rows either has. Compare only with Segments near it in size. The nearest one and its likeness go in the Run log. Each searched Segment's profile ([D69](../decisions.md#d69---two-segments-can-be-alike-in-behaviour-and-not-only-in-rows)) is kept beside its ID, for 54 and 55 to read: numbers its search has worked out already, with no fit made for it.
   - *The cut-off* is one named constant, 1, so only the same rows are passed over. [54](54-when-a-segment-is-too-like-another.md) measures whether it can be lower.
 
 - **From 04:** a small store is placed in a Segment only with about 8 rows or more, since at 4 rows placing looked harmful. The procedure as measured had no such

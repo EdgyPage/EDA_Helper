@@ -610,3 +610,11 @@ The user, 2026-12-30: "add the segment ID and results cache to ticket 14. The se
 - [54](issues/54-when-a-segment-is-too-like-another.md) measures how like is too like. Passing over a near one can change an answer, so it needs figures first.
 - **Likeness** is the rows two Segments share over the rows either has: 1-500 and 1-501 come to 99.8%.
 - By the maintainer: a rule on one number column can cut its rows in fewer places than it has values, so the Segments a search can name are far fewer than the sets of rows there are. What grows is how many are searched in full, and that is what this limits. Places for one split are scored together in one pass, and don't need it.
+## D69 - Two Segments can be alike in behaviour, and not only in rows
+
+The user, 2026-12-30: "The percent similarity is naive but useful. add cosine similarity comparisions as well. We might be able to extend this similarity rule to unseen segments to guide deicision rules for segments that are like other segments after one or two transforms."
+
+- **Cosine of rows** joins the share of rows (D68) in 54. For Segments that overlap the two nearly agree, so it may add little.
+- **Cosine of profiles** is the one that says something new. A Segment's profile is a list of numbers, one for each column and form tried: how strongly what is left unexplained follows it there, with its sign. Two Segments with no row in common can have the same profile.
+- **Alike after a transform:** one site's tipping point at 400 orders and another's at 800 are one rule, once each site's volume is divided by its own usual volume. [55](issues/55-what-one-segment-can-teach-another.md) asks whether a searched Segment can tell the search what to try first in one like it.
+- **It guides and never proves.** What is borrowed is tried first, and must still earn its place on the Segment's own rows. Only the same rows are passed over without a look, until 54 says otherwise.
