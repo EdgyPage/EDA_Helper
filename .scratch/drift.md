@@ -120,6 +120,9 @@ any item is open.
 - [x] D102 | 36cd74f | statistics-guide | `docs/guide/comparing-runs-paired.md` lines 26 and 27 say each line after the first is a model both runs fitted under one name on one Predictor list. The 90th-percentile model and the Bayesian network get no line (`predictions._paired_cards_of` leaves them out), and the entry doesn't say the 90th-percentile model is left out. - closed by ba515ffa
 - [x] D103 | 57d853c | change-notes | `CHANGES.md` line 418 (under 0.6.0, "Effects tests whether an effect depends on another column") still says the Report "says whether it held up there". The Report now says "Consistent" or "Different" on the rows set aside, with how the two differ, and the glossary lists "held up" to avoid. Say whether it is consistent there. - closed by 8515343
 - [x] D104 | 8515343 | change-notes | `CHANGES.md` under "Reports and smaller mends", "An overview says what it leaves out", says that where it shows the first 5 of 6 series it names the other and its page, "and the same for effects, experiment and periods". Only forecast names what it cut (`report_forecast.py` passes `names`, at most 3 and the rest counted). Effects, experiment and periods say how many of how many and that the rest are on the Topic's page, naming none. Say that they count them and name the page. - closed by e7587f3
+- [x] D105 | 3750742 | standing-docs | `docs/main-readme.md` line 978 says to run `python replay/order_value-ols-full.py`, and line 950 `python predict/order_value-gradient_boosting-searched-1-predict.py ...`. An explore run now names its scripts by the Model number (`model-7.py`, `model-7-predict.py`; `run_log.log.numbered_name_of`), so neither file exists. Use numbered names and say where the number is read. - closed by 0dffe6d
+- [x] D106 | 3750742 | copilot | `copilot/34-a-replay-script.md` (lines 14, 19, 68) gives explore's Replay script as `packet/replay/<identifier>.py` and says to run `python replay/late-logit-full.py`; `copilot/35-a-predicting-script.md` (lines 9, 11, 36, 66, 78) gives `predict/<identifier>-predict.py`. Both are now named `model-<number>`, so a person following Copilot runs a file that isn't there. Ticket 20's Comments name files 02, 15 and 28, not these two. - closed by 0dffe6d
+- [x] D107 | e7abc5d | standing-docs | `docs/main-readme.md` lines 988 to 996 say the page How this run decided shows the Run log, one row for each decision, with "the whole log" under the picks, and that "The same log is in `packet/run-log.csv`". The page now leaves out the search's steps (and each `model_tried` row, since 3750742), which `run-log.csv` holds (`report_decided.how_this_run_decided`). Say the CSV holds more rows than the page. - closed by 0dffe6d
 
 ## Reviewed commits
 
@@ -1179,3 +1182,25 @@ any item is open.
 - c7f61cb: clean
 - 862ce4d: clean
 - 7684f3d: clean
+- b6c046f: clean
+- 2c7109e: clean
+- 6b36264: clean
+- 59dfcc7: clean
+- 37ba21a: clean
+- 9e847b7: clean
+- eb6f90b: clean
+- e7abc5d: D107
+- a2e38b8: clean
+- 9963680: clean
+- be3a9b2: clean
+- 90b9dd4: clean
+- 555d9f6: clean
+- 3e43d29: clean
+- c3e9556: clean
+- 3750742: D105, D106
+- 01f4ec3: clean
+- 93a82d2: clean
+- 590f5d0: clean
+- 3e589ce: clean
+- 4b2683f: clean
+- 0dffe6d: clean
