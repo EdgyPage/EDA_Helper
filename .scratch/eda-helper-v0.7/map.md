@@ -100,7 +100,7 @@ flowchart TD
 
 ## The build
 
-**56 tickets:** 18 done, five to measure, 20 to build, ten for after, three for 0.8. In this order:
+**56 tickets:** 19 done, four to measure, 20 to build, ten for after, three for 0.8. In this order:
 
 | Work | Tickets | Purpose |
 |---|---|---|

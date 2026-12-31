@@ -16,7 +16,7 @@ from pathlib import Path
 
 LOG = Path(__file__).resolve().parent / "failure-log.csv"
 FIELDS = ("ticket", "plan", "seed", "target", "training_rows", "answer", "found", "outcome",
-          "place", "lost", "possible", "caught", "points_short", "codex_caught")
+          "place", "lost", "possible", "caught", "points_short", "codex_caught", "search")
 TARGETS = {"number": "a number", "half": "a yes in 50%", "tenth": "a yes in 10%",
            "fiftieth": "a yes in 2%"}
 

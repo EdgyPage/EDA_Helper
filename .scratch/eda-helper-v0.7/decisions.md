@@ -674,3 +674,16 @@ The user, 2026-12-30: "Something is fundamentally off about our combinatorial se
 - **A research session** (branch `claude/research-v07-dp-search-c589e7`) analyses a grid that holds every combination, tests each piece alone, then builds a guided search and hands back tickets or code.
 - **Held until it reports and the user has decided:** 07, 08, 09, 10, 14 and 15, with 54, 55 and 57, and what waits for them.
 - **Goes on:** 06, 13 and 31, already being built, and 53's checks. Then 26 and 45, which don't read the search's design. 34 waits, so that the research has the machine.
+
+## D74 - What 53's moves bring, and what the tree search needn't have
+
+Measured in [53](issues/53-the-moves-the-search-lacks.md), 2026-12-30, and computed again by separate code. The search is still held (D73): these figures go to the research, and what is built is the user's to decide.
+
+- **The moves raise 46's plans from 64.8 to 78.4** of a possible 96.5 (+13.6, 6.5 to 21.4), on new seeds. At 5,000 rows it is 90.1, and with a yes in 2% 54.4. Something beyond a line was found in 0.8% of 600 empty tables, and anything in 3.2%.
+- Most comes from flags that count together (+26.9 where they are planted) and from the rival without the column leaned on most (+37.5 on a failing meter). **The rival missed its mark,** since its tables rest on three draws of columns: the user decides. Without it the gain is +9.0.
+- **Not mended:** four and six effects at once, rates three steps deep. Rates came out 2.7 lower (-6.1 to +0.9).
+- **Order hardly matters** (D67): every effect first -0.2 (-0.7 to 0.1), both ways at every level -0.7 (-2.5 to 0.0), against taking what is worth more.
+- **A cache of solved parts would have saved nothing** (D68, D70): of 859 branches none asked for the same rows with the same effects. Most tables split once or not at all.
+- **The rising bar** (D66) would have refused 2 of 149 kept splits, one that helped by a point and one that hurt by five. It costs little and stays.
+- **Wrong splits** in tables where every effect holds for all rows: 6 of 101 before, 1 with the moves.
+- **D60 isn't met on real data:** Codex's loop is ahead on four of seven tables, by 0.1 to 1.6%. On Codex's own tables ours is ahead by 2.8 (0.8 to 4.3), and behind on 2 of 17 plans by one table each.
