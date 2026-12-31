@@ -98,11 +98,11 @@ flowchart TD
 
 ## The build
 
-**53 tickets:** 15 done, two to measure now, 23 to build, ten for after, three for 0.8. In this order:
+**54 tickets:** 17 done, three to measure, 21 to build, ten for after, three for 0.8. In this order:
 
 | Work | Tickets | Purpose |
 |---|---|---|
-| Measure first, before 0.6 is done | [53](issues/53-the-moves-the-search-lacks.md), [34](issues/34-timed-upstream-forecasts.md) | Which moves the search lacks. Whether an earlier step's forecast may join. 34 holds nothing up. |
+| Measure first, before 0.6 is done | [53](issues/53-the-moves-the-search-lacks.md), [34](issues/34-timed-upstream-forecasts.md), [54](issues/54-when-a-segment-is-too-like-another.md) | Which moves the search lacks. Whether an earlier step's forecast may join. How like a searched Segment a new one must be to be passed over, after 53. 34 and 54 hold nothing up. |
 | Join and make room | [39](issues/39-join-the-finished-0.6.md), [40](issues/40-one-search-any-rows-can-run.md), [52](issues/52-every-move-has-one-shape.md) | 0.6 and this plan on one dev. Then the refactor: one search that any rows can run, and one shape for every move, with nothing changed for the user. |
 | Mend what 0.6's Reports got wrong, beside 40 | [49](issues/49-weekly-charts-say-which-weeks-they-hold.md), [50](issues/50-explore-pages-that-say-what-is-so.md) | Weekly charts across missing weeks, points never flagged, and pages that say what isn't so. No fit or choice changes. |
 | Number and record | [05](issues/05-every-tested-model-has-a-number.md), [30](issues/30-path-through-the-run-log.md), [31](issues/31-raw-statistics-in-replay.md), [45](issues/45-a-performance-log-of-every-model.md) | Every fit has a number, every branch a record, every score its raw counts, and one log says how well each model did. |

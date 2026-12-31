@@ -602,3 +602,11 @@ The user, 2026-12-30: "I almost want to mandate an effects only and split only b
 - **What is kept is found by its rows and what was already applied to them.** The effects are a set, so the order they came in makes no new entry. A part's own search from nothing depends on its rows alone, so every way that reaches those rows shares it. A part that starts from its parent's effects is an entry of its own.
 - **Not settled:** whether it catches more. 41 grew both ways with one ratio a branch, for +0.2 points (0.0 to 0.6) and more fits. 53 asks again with as many effects as asked for, and counts false finds, since two ways give luck two chances, and how often the same rows are reached.
 - If it isn't shown better, "every effect, then split" is the simpler rule, where that at least matches today's "whichever is worth more goes first".
+## D68 - A Segment ID, a results cache and a likeness between Segments
+
+The user, 2026-12-30: "add the segment ID and results cache to ticket 14. The segment IDs can be used to create similarity indexes between a segment and other proposed segments so we don't have to repeat a segment with rows 1-500 when a new candidate segment of rows 1-501 appears. We'd have to measure where it could be practical to cut off new segments based on the similarity to tested segments but we can add that cut off as its own ticket"
+
+- 14 builds the ID, the cache and the likeness. At first only a Segment of the very same rows is passed over, which can't change an answer.
+- [54](issues/54-when-a-segment-is-too-like-another.md) measures how like is too like. Passing over a near one can change an answer, so it needs figures first.
+- **Likeness** is the rows two Segments share over the rows either has: 1-500 and 1-501 come to 99.8%.
+- By the maintainer: a rule on one number column can cut its rows in fewer places than it has values, so the Segments a search can name are far fewer than the sets of rows there are. What grows is how many are searched in full, and that is what this limits. Places for one split are scored together in one pass, and don't need it.
