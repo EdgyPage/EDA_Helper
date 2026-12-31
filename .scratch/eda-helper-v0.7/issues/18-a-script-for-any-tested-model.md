@@ -33,3 +33,4 @@ Design decisions · [D36](../decisions.md#d36---q1), [D37](../decisions.md#d37--
 - What the log grew by is here.
 
 ## Comments
+- 2026-12-30, from the Linux check before the push: on the newest libraries (pandas 3.1.2), `test_the_memory_of_reading_another_dataset_grows_with_the_rows_and_columns_alone` takes 423 bytes a row where its limit is 400. It passes on the oldest. No CI job runs it. Find what holds the 23 more, or give the newest its own figure with why.

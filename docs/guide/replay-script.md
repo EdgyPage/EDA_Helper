@@ -25,7 +25,7 @@ functions the script calls and the scores the run published. You can skip that o
 script can't run without it.
 
 A second script, the predicting script, uses the same model on new rows. It is in the packet's
-`predict` folder, under the model's name with `-predict.py` at the end, and has a functions file
+`predict` folder, under the model's number with `-predict.py` at the end, and has a functions file
 too. A Replay script fits the model again to check it. A predicting script never fits: it opens
 the model's saved weights, the numbers it predicts from, and reads a new file as the run read its
 own. The file it writes has your rows as they were, then the prediction with its interval and

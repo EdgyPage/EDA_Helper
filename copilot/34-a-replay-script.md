@@ -11,12 +11,12 @@ Objective: say what the Replay script of a run of any Workflow but prepare check
 - **Study**: one business problem's folder, with its data and every run.
 - **Raw data**: the data as it left the database, in the Study's `raw/` folder. **Clean dataset**: the typed data prepare made of it.
 - **Split**: the parts prepare divides the rows into: Training, Validation and Confirmation.
-- **Identifier**: a model's one name, such as `late-logit-full`: on its Model card and on the leaderboard's file.
+- **Number**: a model's number in its run, such as 7: on its Model card and on the leaderboard's file.
 - **Hash**: a fingerprint of a file that changes if one byte does.
 
 ## The files
 
-- explore: `packet/replay/<identifier>.py`, one for each model.
+- explore: `packet/replay/model-<number>.py`, one for each model.
 - effects: `packet/replay/effects-<Target>.py`, one for each Target.
 - experiment, forecast, periods and describe: one each, such as `packet/replay/experiment.py`.
 - Beside each is a second file, whose name ends in `_functions.py`. Read the first: it has every step in order. Keep the two together. The `.json` of the same name is the recipe both were built from.
@@ -65,7 +65,7 @@ Objective: say what the Replay script of a run of any Workflow but prepare check
 ### W1: run one
 
 1. Open a terminal in the run's `packet` folder.
-2. Run `python replay/late-logit-full.py`.
+2. Run `python replay/model-7.py`.
 3. Read the last line (R5 to R7).
 
 ### W2: it doesn't match
@@ -76,7 +76,7 @@ Reply: One of 12 scores differs (model-card:cost-ols-full): the median error on 
 
 ### W3: not reproduced
 
-Reply: The script couldn't go on, so it checked nothing. That says nothing against the Report. If you moved the packet, run it again with the Study's folder after its name: `python replay/late-logit-full.py "C:/work/my study"`.
+Reply: The script couldn't go on, so it checked nothing. That says nothing against the Report. If you moved the packet, run it again with the Study's folder after its name: `python replay/model-7.py "C:/work/my study"`.
 
 ### W4: a missing script
 

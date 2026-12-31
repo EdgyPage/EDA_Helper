@@ -942,12 +942,12 @@ Python and the libraries of step 3.
 
 1. Save the new rows as a CSV file in UTF-8, with the column names of your Raw data, such as
    `new-orders.csv`, in the run's `packet/` folder. The Target's column isn't needed.
-2. Open a terminal in that folder, and run the script of the model you want. This one is for the
-   model the example picked for `order_value`; `packet/README.md` gives the command for the models
-   your run picked.
+2. Open a terminal in that folder, and run the script of the model you want. Each is named by its
+   model's number, which the Report shows beside the model's name. This one is for model 7;
+   `packet/README.md` gives the command for the models your run picked.
 
    ```text
-   python predict/order_value-gradient_boosting-searched-1-predict.py new-orders.csv predictions.csv
+   python predict/model-7-predict.py new-orders.csv predictions.csv
    ```
 
 3. Open the file it wrote, here `predictions.csv`. It holds your rows, each with its prediction
@@ -972,10 +972,11 @@ compares them with the published ones. The Toolbox writes it and never runs it, 
 check of your own. Every Workflow but prepare writes them, in `packet/replay/`: explore one for each
 model, effects one for each Target, and the others one for the run.
 
-1. Open a terminal in the run's `packet/` folder, and run a script, such as this one for OLS:
+1. Open a terminal in the run's `packet/` folder, and run a script, such as this one for
+   explore's model 7:
 
    ```text
-   python replay/order_value-ols-full.py
+   python replay/model-7.py
    ```
 
 2. Read its last line. `matches` alone means that every number it checks is the published one, to
@@ -989,12 +990,13 @@ Each Report has a page called **How this run decided**. Open it from the "Topic 
 
 - First comes the model picked for each Target, then what was left out, each with who decided and
   why. "By the person" covers what your Run file settled too, such as a column you didn't offer.
-- Under them is the whole log. Filter it by action, Target, model, column or who decided.
+- Under them is every decision. Filter them by action, Target, model, column or who decided.
 - A row marked "choice withdrawn" comes from a step that ran again, as step 7 does here. The later
   rows say what stands now.
 
-The same log is in `packet/run-log.csv`, and `packet/run-log-actions.csv` says what each kind of row
-means. It holds no row of your data, but can hold a category's levels: read it before you share it.
+The same rows are in `packet/run-log.csv`, and `packet/run-log-actions.csv` says what each kind of
+row means. For an explore run the file also has what the page leaves out: a row for each model tried
+and for each step of the search. It holds no row of your data, but can hold a category's levels: read it before you share it.
 
 ## Write notes on a page
 
