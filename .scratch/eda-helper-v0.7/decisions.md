@@ -652,3 +652,15 @@ The rules are [research 06's](research/06-dynamic-programming-search.md#3-steps-
 - What doesn't commute is kept apart: whatever learns a number from its rows, on either side of a split; and a shift inside a log, a root or a ratio.
 - **What to expect.** Over all chains of three steps it is a factor of about 5. It makes each step cheaper, and what keeps the search small is still that few are fitted.
 - The rest of research 06's recommendations wait for the user's word.
+## D72 - Has the work been done on this Segment?
+
+The user, 2026-12-30: "The issue we're having is pruning the best steps doesn't necessarily mean the downstream steps won't have better results. Is there a way to structure our tests that ensures higher signal recovery on every step of the node? Maybe we can search along segments and reuse best calculations from cached steps based on cosine similarity scores threshold to ensure we 'did the work' that can be done on a given segment?"
+
+To be measured in [57](issues/57-has-the-work-been-done.md). By the maintainer:
+
+- **What can be ensured.** On Training, each step kept explains at least as much as before. On new rows nothing can ensure it: that is why Validation and Confirmation are kept apart. The search also keeps the best model it has had, so a step that leads nowhere costs work and not signal.
+- **The cosine that says what is left.** Take what the model leaves unexplained, and a made column less what the model's columns already say of it. For a number Target, their cosine squared is the share of what is left that the column would explain on Training, exactly. The largest over every offer is the most that any one further step could add.
+- **So "the work is done" is a test and not a guess:** no offer's cosine is above what luck gives on that many rows and offers. One pass tells it.
+- **With the cache:** a Segment whose profile is like a searched one's starts from that one's steps, fitted again on its own rows, and then has the same test. If nothing is left, its search is over in one pass. If something is, it goes on from there. Likeness chooses the start, and the Segment's own rows say when to stop.
+- **What one step can't see,** two together may show. So a step turned down isn't forgotten: the best few are tried again after each step taken, and in pairs.
+- **Size of the fault, in 46:** 65 of 319 failures were offered and not picked, or picked and pruned: 13% of the points lost. Never proposed was 57%.
