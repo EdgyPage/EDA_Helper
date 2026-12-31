@@ -2884,6 +2884,8 @@ def test_a_card_says_a_column_was_straightened_and_gives_its_effect_in_own_units
     assert entry["predictor"] == "amount"
     rows = rows_of_card(result, tmp_path, fit.name)
     training = np.flatnonzero(rows.part == suite_models.TRAINING)
+    assert entry["fitted_on"] == {"takes": "numbers above 0", "units": "the column's own",
+                                  "values": len(training), "passed_over": 0}
     low, high = np.quantile(rows.predictors["amount"][training], [0.25, 0.75])
     assert (entry["low"], entry["high"]) == pytest.approx((low, high), rel=0.01)
     ends = []

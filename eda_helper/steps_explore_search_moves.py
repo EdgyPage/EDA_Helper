@@ -1,6 +1,6 @@
 """The moves explore's guided search tries (`moves.Move`), each with what it offers a branch and
 why, what a model reads with it, and how a later step makes it again: missing values, rote
-features, interactions, Predictor lists, class balance and straightening.
+features, zero flags, interactions, Predictor lists, class balance and straightening.
 `steps_explore_search.MOVES` gives their order.
 """
 
@@ -21,18 +21,19 @@ from .clean_dataset import TRAINING
 from .fit_numbers import LIST_SCREEN
 from .interactions import saved_interaction_of
 from .links import NUMBER_SUMMARIES, SUMMARY_LISTS
-from .model_cards import with_interaction_columns
+from .model_cards import RoteFeature, with_interaction_columns, with_zero_flags
 from .moves import (
-    CLASS_BALANCE_STAGE, PREDICTORS_STAGE, PREPARATION_STAGE, Move, Offer, Reads, Start,
-    can_straighten,
+    CLASS_BALANCE_STAGE, FEWEST_ZEROS, PREDICTORS_STAGE, PREPARATION_STAGE, ZERO_FLAGS_STAGE,
+    Move, Offer, Reads, Start, can_straighten,
 )
 from .records import ArtifactData, Proposal, StageComparison, StepInputs
-from .refusals import refuse
+from .refusals import Refused, refuse
 from .run_log.lineage import decision_in, stands
 from .run_plan import SCREEN_METHODS, has_rare_class, interaction_options_of
 from .search_comparisons import (
-    AS_IS, EVERY_PREDICTOR, REDUCED_LIST, STRAIGHTENED, PairedGain, kept_as_is_reason,
-    list_comparison_of, preparation_comparison_of,
+    AS_IS, EVERY_PREDICTOR, NO_FLAGS, REDUCED_LIST, STRAIGHTENED, WITH_FLAGS, PairedGain,
+    flags_comparison_of, kept_as_is_reason, kept_no_flags_reason, list_comparison_of,
+    preparation_comparison_of,
 )
 from .steps_explore import _opened_columns, _profile_of
 from .steps_explore_model_rows import _part_positions_of
@@ -40,7 +41,7 @@ from .steps_explore_search_fits import _with_duplicates_grouped
 from .suite_models import (
     CHANCE_TYPES, NUMBER_TYPES, ModelRows, fit_with_warnings, model_row, with_numbers_beside,
 )
-from .suite_transforms import straightening_power_of
+from .suite_transforms import ZERO_FLAG, numbers_of, straightening_power_of, zero_flag_of
 from .text import number_text
 from .wording import count_of
 
@@ -132,6 +133,61 @@ class RoteFeatures(Move):
             or [name for name in reads.start.lists[EVERY_PREDICTOR] if name not in features]))
 
 
+class ZeroFlags(Move):
+    """Whether to read a flag beside each number column that says where it is zero. The number
+    itself stays."""
+
+    name = ZERO_FLAGS_STAGE
+    words = ("whether to read a flag beside each number column with enough zeros, 1 where the "
+             "column is zero")
+    plain = NO_FLAGS
+    kept_option = NO_FLAGS
+    reads_every_row = True
+    is_silent_when_idle = True
+
+    def offer(self, start: Start) -> Offer | None:
+        flags, refused = _zero_flags_of(start)
+        if not flags:
+            return Offer(refused=refused)
+        saved = [feature.saved() for feature in flags]
+        flag_by_column = {feature.sources[0]: feature.names[0] for feature in flags}
+        sources = start.interaction_sources | {
+            flag: [name] for name, flag in flag_by_column.items()}
+        return Offer(
+            options=[NO_FLAGS, WITH_FLAGS], refused=refused,
+            rows=with_zero_flags(start.rows, start.columns, saved),
+            saved={"zero_flags": saved, "interaction_sources": sources},
+            made={"zero_flags": flag_by_column, "interaction_sources": sources},
+            reason=(f"{count_of(len(flags), 'number column')} of the dataset "
+                    f"{'has' if len(flags) == 1 else 'have'} at least {FEWEST_ZEROS} zeros on "
+                    "the Training rows, which can be a case of their own"))
+
+    def options_left(self, start: Start, options: Sequence[str]) -> list[str]:
+        """Both where a number column with a flag is left, else none."""
+        is_left = any(name in start.zero_flags for name in start.lists[EVERY_PREDICTOR])
+        return list(options) if is_left else []
+
+    def leave(self, reads: Reads, option: str) -> Reads:
+        if option != WITH_FLAGS:
+            return reads
+        flags = reads.start.zero_flags
+        predictors = []
+        for name in reads.predictors:
+            predictors += [name, flags[name]] if name in flags else [name]
+        return replace(reads, predictors=predictors)
+
+    def replay(self, rows: ModelRows, columns: dict[str, pd.Series], saved: dict[str, object]
+               ) -> ModelRows:
+        return with_zero_flags(rows, columns, saved.get("zero_flags", []))
+
+    def reason_of(self, model: str, _option: str, _losses: dict[str, float]) -> str:
+        return kept_no_flags_reason(model)
+
+    def comparison_of(self, model: str, alternative: str, gain: PairedGain,
+                      losses: dict[str, float], measure: str) -> StageComparison:
+        return flags_comparison_of(model, alternative, gain, losses, measure)
+
+
 class Interactions(Move):
     """How many of the interactions the screen kept to read, the best first."""
 
@@ -146,7 +202,7 @@ class Interactions(Move):
         Report."""
         items = _interactions_to_search(start.inputs.run_file, start.setup, start.proposals)
         added = with_interaction_columns(start.rows, start.columns, items)
-        sources = {}
+        sources = dict(start.interaction_sources)
         for names, item in zip(added.made, added.items, strict=True):
             sources.update(dict.fromkeys(names, list(item["columns"])))
         saved = {"interactions": added.items}
@@ -282,11 +338,11 @@ class Preparation(Move):
         return can_straighten(model)
 
     def offer(self, start: Start) -> Offer | None:
-        powers = _powers_of(start.rows,
-                            start.features | set(start.setup.get("interaction_names", [])))
+        powers, refused = _powers_of(start)
         if not powers:
-            return None
-        return Offer(options=[AS_IS, STRAIGHTENED], made={"powers": powers}, reason=(
+            return Offer(refused=refused)
+        return Offer(options=[AS_IS, STRAIGHTENED], made={"powers": powers}, refused=refused,
+                     reason=(
             f"A power would straighten {number_text(len(powers))} of the dataset's number "
             "columns"))
 
@@ -308,20 +364,79 @@ class Preparation(Move):
 # --- What the moves offer, worked out --------------------------------------------------------
 
 
-def _powers_of(rows: ModelRows, made: Container[str]) -> dict[str, dict[str, object]]:
-    """The power that straightens each skewed number column among the Predictors offered,
-    learned on the Training rows alone. Only a column of the dataset has one, never one of
-    `made`, those explore made."""
+def _number_columns_of(start: Start) -> list[str]:
+    """The number columns of the dataset among the Predictors offered, in order: never one
+    explore made."""
+    made = start.features | set(start.setup.get("interaction_names", []))
+    return [name for name in start.rows.predictor_sets[EVERY_PREDICTOR]
+            if name not in made and name not in start.rows.levels]
+
+
+def _zero_flags_of(start: Start) -> tuple[list[RoteFeature], list[tuple[str, str]]]:
+    """The flag that says where each number column is zero, for each with FEWEST_ZEROS zeros on
+    the Training rows, and as many other values. One that parts the Training rows as a column
+    the models read does, or another flag, tells them nothing new, so it isn't made; one whose
+    name another column has is refused."""
+    rows = start.rows
     training = _part_positions_of(rows, TRAINING)
-    powers = {}
-    for name in rows.predictor_sets[EVERY_PREDICTOR]:
-        if name in made or name in rows.levels:
+    partings_read = {_parting_key_of(values[training]) for values in rows.predictors.values()}
+    taken = {rows.target, *rows.predictors, *start.columns}
+    flags, refused = [], []
+    for name in _number_columns_of(start):
+        if name not in start.columns:
+            # The mark of a fill, which is only 0 and 1.
             continue
-        power = straightening_power_of(
-            np.asarray(rows.predictors[name][training], dtype=np.float64), rows.seed)
+        flag = zero_flag_of(numbers_of(start.columns[name])[training])
+        zeros = int(flag.sum())
+        parting = _parting_key_of(flag)
+        if min(zeros, len(flag) - zeros) < FEWEST_ZEROS or parting in partings_read:
+            continue
+        partings_read.add(parting)
+        flag_name = f"{name}_is_zero"
+        if flag_name in taken:
+            refused.append((WITH_FLAGS, f"{name} gets no flag that says where it is zero: "
+                                        f"another column is named {flag_name}."))
+            continue
+        flags.append(RoteFeature(kind=ZERO_FLAG, sources=(name,), names=(flag_name,),
+                                 parameters={}))
+    return flags, refused
+
+
+def _parting_key_of(values: np.ndarray) -> bytes | None:
+    """A key for how a column of two different `values` parts the rows, the same for any two
+    columns that part them alike, whatever their values; None for a column of one value or of
+    more."""
+    is_first = values == values[0]
+    others = values[~is_first]
+    if not len(others) or (others != others[0]).any():
+        return None
+    return np.packbits(is_first).tobytes()
+
+
+def _powers_of(start: Start) -> tuple[dict[str, dict[str, object]], list[tuple[str, str]]]:
+    """The power that straightens each skewed number column of the dataset, learned on every
+    Training row, and why each other skewed one has none. A column offered beside its own
+    transform, which prepare made, has none: the models read both already."""
+    rows = start.rows
+    training = _part_positions_of(rows, TRAINING)
+    transforms = _profile_of(start.inputs.earlier, rows.target)["transforms"]
+    offered = set(rows.predictor_sets[EVERY_PREDICTOR])
+    powers, refused = {}, []
+    for name in _number_columns_of(start):
+        # A column whose transform a Decision rejected is its own partner.
+        partner = transforms.get(name, name)
+        if partner != name and partner in offered:
+            continue
+        try:
+            power = straightening_power_of(
+                np.asarray(rows.predictors[name][training], dtype=np.float64))
+        except Refused as failure:
+            refused.append((STRAIGHTENED, f"{name} is skewed, and it can't be straightened. "
+                                          f"{failure}"))
+            continue
         if power is not None:
             powers[name] = power
-    return powers
+    return powers, refused
 
 
 def _summary_lists_of(inputs: StepInputs, branch: Branch, rows: ModelRows

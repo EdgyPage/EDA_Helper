@@ -19,7 +19,7 @@ explore's distributions step fits it to every numeric and integer column whose v
 above zero, before and, if prepare transformed it, after its transform, beside the other
 distributions the values allow. It always runs, on a seeded sample of at most 200,000 rows that
 the Report states with its seed; a column and its transform are fitted on the same rows. It
-changes nothing and proposes nothing: prepare proposes its transforms on their own evidence, not
+changes nothing and proposes nothing: explore chooses a transform by how a model then predicts, not
 from this fit.
 
 ## What it assumes, and how the Toolbox checks

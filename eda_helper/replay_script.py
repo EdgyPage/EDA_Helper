@@ -271,6 +271,10 @@ STEPS = {step.function.__name__: step for step in (
         "Add whether the number is missing, as 1 or 0, since a value nobody wrote down can say "
         "something itself."),
     _columns_step(
+        functions.add_zero_flag,
+        "Add whether the number is zero, as 1 or 0, beside the number itself, since zero can "
+        "be a case of its own, such as no order at all."),
+    _columns_step(
         functions.add_group_count,
         "Add how many Training rows the row's group has. It is missing where the group is.",
         "columns, split"),

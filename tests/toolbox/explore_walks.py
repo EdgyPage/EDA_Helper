@@ -205,6 +205,11 @@ BILLING_FORMAT = {"type": "date", "format": "%d/%m/%Y"}
 BILLING_REASON = "Billing is on the first of each month."
 
 
+# A Decision on a number column's transform, written in the Run file by hand: its log.
+LOG_BY_HAND = {"answer": "change", "reason": "Read it on a log scale.", "date": "2026-12-30",
+               "new_value": 0, "made_in_bulk": False, "stale": False}
+
+
 def decide_warned(run: Run) -> None:
     """Accept, with a reason, each open Proposal that warns (accept_all leaves those)."""
     content = read_content(run._folder)
@@ -226,10 +231,13 @@ def decide_the_dates(run: Run) -> None:
 def prepared_study(folder: Path, raw: dict[str, pd.DataFrame] | None = None,
                    date_column: str = "order_date") -> Path:
     """A Study in `folder` whose prepare run has written its Clean dataset: the example
-    Study's, or one from the Raw data `raw` names, by file name. Return its folder."""
+    Study's, with the log of its distance added by hand as the tutorial does, or one from the
+    Raw data `raw` names, by file name. Return its folder."""
+    decisions = {}
     if raw is None:
         study = eh.example_study(folder)
         sources = ["orders.zip"]
+        decisions = {"transform:distance_km": dict(LOG_BY_HAND)}
     else:
         study = eh.new_study(folder)
         for name, table in raw.items():
@@ -240,6 +248,7 @@ def prepared_study(folder: Path, raw: dict[str, pd.DataFrame] | None = None,
     def name_the_data(content: dict[str, object]) -> None:
         content["inputs"]["raw_data_sources"] = sources
         content["split"]["date_column"] = date_column
+        content["decisions"] |= decisions
 
     run_folder = folder / "run-prepare-first-look-1"
     edit_run_file(run_folder, name_the_data)

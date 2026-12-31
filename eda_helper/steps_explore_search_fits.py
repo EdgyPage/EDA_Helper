@@ -163,9 +163,17 @@ class _SearchRows(moves.Start):
         stage fit."""
         return DesignFingerprints().of(self.rows, sorted(self.rows.predictors), {
             "predictor_sets": self.rows.predictor_sets, "settings": self.rows.settings,
-            "plain": self.plain, "options": self.options, "features": sorted(self.features),
+            "plain": self._plain_in_design(), "options": self.options,
+            "features": sorted(self.features),
             "interactions": self.interactions, "lists": self.lists,
             "powers": self.powers, "pin": self.pin})
+
+    def _plain_in_design(self) -> dict[str, str]:
+        """The `plain` choices, less that of a move with nothing to offer that is silent then
+        (`moves.Move.is_silent_when_idle`)."""
+        silent = {move.name for move in self.tried_moves
+                  if move.is_silent_when_idle and move.name not in self.offers}
+        return {name: option for name, option in self.plain.items() if name not in silent}
 
     def model_inputs(self, model: str, choices: dict[str, str]
                      ) -> dict[str, int | float | str] | None:
@@ -553,13 +561,15 @@ def _held_stage_fit(found: _SearchRows, stand_in: str, choices: dict[str, str],
     return fit
 
 
-def _list_gain(found: _SearchRows, stand_in: str, current: dict[str, str],
-               alternative: dict[str, str], _settings: dict[str, int], training: np.ndarray,
-               validation: np.ndarray
-               ) -> tuple[float, tuple[float, float]] | ScoreRefusal | None:
-    """How much a stand-in's `alternative` choices lower its Validation loss from its
+def _stand_in_gain(found: _SearchRows, move: moves.Move, stand_in: str,
+                   current: dict[str, str],
+                   alternative: dict[str, str], _settings: dict[str, int],
+                   training: np.ndarray, validation: np.ndarray
+                   ) -> tuple[float, tuple[float, float]] | ScoreRefusal | None:
+    """How much a stand-in's `alternative` choices at `move` lower its Validation loss from its
     `current` ones, with the paired interval (`moves.OfferedMove.compare`)."""
-    return _stage_gain(found, search.list_stage_of(stand_in), stand_in, (current, alternative),
+    stage = search.list_stage_of(stand_in) if move.replaces_list else move.name
+    return _stage_gain(found, stage, stand_in, (current, alternative),
                        _stand_in_settings(stand_in), training, validation)
 
 
@@ -596,7 +606,7 @@ def _offered_moves_of(found: _SearchRows) -> list[moves.OfferedMove]:
             continue
         offered.append(moves.OfferedMove(
             move=move, options=found.options.get(move.name, ()),
-            fit=partial(_stage_loss, found), compare=partial(_list_gain, found),
+            fit=partial(_stage_loss, found), compare=partial(_stand_in_gain, found, move),
             options_at=(partial(found.distinct_options, move) if move.merges_same_reads
                         else None),
             recall=partial(_recall_stage_loss, found), **offer_fields))

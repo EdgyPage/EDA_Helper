@@ -65,6 +65,23 @@ comes first. The version is the one `eda_helper/version.txt` names.
   not the number, and `run.build_scripts()` takes a number or the identifier. A run from
   before 0.7 keeps its names, and its models and scripts still open.
 
+### Explore chooses transforms, and prepare no longer proposes them
+
+- **Prepare proposes no power transform.** It still shows each number column's shape: its skew, and
+  the log or other power that would straighten it. Linear models ask for normal errors, not normal
+  Predictors, so whether a transform helps is for explore to measure. In 0.6, accepting every
+  Proposal added a column such as `order_value_log`; now a new prepare run doesn't have it. To add one
+  yourself, write its Decision in the Run file, as the Statistics guide's "Skew and the Q–Q
+  correlation" shows. Clean datasets you have, and Run files that accepted a transform, work as before.
+- **Explore can read a flag that says where a number is zero.** Zero is often a case of its own, such as
+  no orders at all. Where a number column has at least 20 zeros, the search tries a flag beside it, such
+  as `orders_is_zero`, and keeps it only where Validation shows it better. `suite.pin` names the
+  choice `zero_flags`, `"off"` or `"on"`. The Replay script makes the flag again.
+- **A power is fitted on every Training row,** where 0.6 read a sample of 200,000. A column no power
+  can be fitted to stays as it is and the run log says why, where 0.6 stopped the run. The Replay
+  script of an earlier run still fits its powers on 0.6's sample.
+- **Explore doesn't straighten a column you offer beside its own transform.**
+
 ### The Run plan says what a search for each category would cost
 
 - **An explore plan with a Grouping column has a new table,

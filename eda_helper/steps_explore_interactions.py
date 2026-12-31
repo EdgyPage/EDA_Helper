@@ -74,7 +74,7 @@ def _with_interaction_fits(inputs: StepInputs, profile: dict[str, object],
         screen_fits = _interaction_screen_fits(screened, expanded, fits)
         add_result(result, _interaction_evidence_of(
             inputs, profile, columns, screened, screen_fits,
-            _without(offered, made)))
+            _without(offered, made), setup))
     if named:
         lineage = [*read_lineage(inputs.study_folder / str(profile["dataset"]))[0],
                    *result.lineage_entries]
@@ -466,8 +466,11 @@ def _check_plain_alongside(leaderboard: ArtifactData, names: list[str]) -> Artif
 
 def _interaction_evidence_of(inputs: StepInputs, profile: dict[str, object],
                              columns: dict[str, pd.Series], rows: ModelRows,
-                             fits: ModelFits, names: list[str]) -> StepResult:
-    """Screen eligible Training rows and audit the whole tested family on Validation."""
+                             fits: ModelFits, names: list[str], setup: dict[str, object]
+                             ) -> StepResult:
+    """Screen eligible Training rows and audit the whole tested family on Validation. Why each
+    skewed column that no power could be fitted to was read as it is goes in the `setup`, for
+    the run log."""
     suite = inputs.run_file["suite"]
     keep = suite.get("interactions", interactions.DEFAULT_INTERACTIONS)
     if not keep:
@@ -493,6 +496,8 @@ def _interaction_evidence_of(inputs: StepInputs, profile: dict[str, object],
         columns, rows.target, rows.target_type, screen.kept, seed=rows.seed, level=rows.level,
         artifact_id=tests_id, training_eligible=training, validation_eligible=validation,
         model_rows=rows, unit_key=profile["unit_key"])
+    if tested.not_straightened:
+        setup["not_straightened"] = tested.not_straightened
     result.artifacts.append(ArtifactData(
         id=tests_id, kind="table", title=f"Tested interactions for {rows.target}",
         caption=("Each candidate compared with the same original Predictors on Validation. "

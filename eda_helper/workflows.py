@@ -200,8 +200,8 @@ PREPARE = Workflow(
                    "rows and the rows that repeat a Unit key",
              reads=("quality_rules", "decisions"), decision=True),
         Step(function=steps_prepare.transform_proposals,
-             title="Propose transforms, each a new column beside its raw one, judged on "
-                   "each column's own shape (its skew), never on a Target",
+             title="Show each number column's shape (its skew), and propose the new columns "
+                   "made from dates and combinations, never reading a Target",
              reads=("objective.confidence", "combinations", "decisions"), decision=True),
         Step(function=steps_prepare.split_proposal,
              title="Propose the Split into the Training, Validation and Confirmation parts",

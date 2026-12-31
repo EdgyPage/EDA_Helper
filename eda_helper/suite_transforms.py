@@ -18,12 +18,16 @@ many levels uses Training Targets from outside each row's Unit.
 - The **combination** Predictors the Run file names: ratio, difference, product, sum.
 - **Currency and percentages**, read as numbers once $ , % are removed.
 
-Explore straightens a skewed number column too, for a model or a pair that reads it so: by the
-same two transforms, at the λ that fits its Training values best (`straightening_power_of`).
+Prepare shows each number column's shape and proposes no power transform: it makes one only
+where a Decision in the Run file asks for it (`asked_transform_proposals`). Explore chooses, by
+how a model then predicts: it straightens a skewed number column for a model or a pair that
+reads it so, by the same two transforms, at the λ that fits its Training values best
+(`straightening_power_of`), and gives a model a flag that says where one is zero
+(`zero_flag_of`).
 
-A power transform is proposed for a Predictor whose skew is beyond ±1, when its λ changes
-something and straightens its normal Q–Q plot: judged by sizes, never a normality test's
-p-value. Two helpers serve explore's proposed log-OLS model, which reads a Target
+The table of shapes says where a power transform would help: a skew beyond ±1, and a λ that
+changes something and straightens the normal Q–Q plot. It judges by sizes, never a normality
+test's p-value. Two helpers serve explore's proposed log-OLS model, which reads a Target
 and so is never prepare's: the Box–Cox λ from a model's residuals, and Duan's smearing
 estimate of a logged Target's means. Each method's Statistics guide entry names its source.
 """
@@ -31,7 +35,7 @@ estimate of a logged Target's means. Each method's Statistics guide entry names 
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 
 import numpy as np
@@ -71,6 +75,8 @@ TRANSFORM_SAMPLE_ROWS = 200_000
 FEWEST_VALUES = 20
 # The step every Proposal here comes from.
 STEP = "transform_proposals"
+# A flag beside a number column that says where it is zero, as the run log names its kind.
+ZERO_FLAG = "zero flag"
 TABLE_COLUMNS = ("predictor", "rows", "rows_sampled", "seed", "skew", "qq_correlation",
                  "transform", "lambda_estimate", "interval_low", "interval_high",
                  "lambda_proposed", "proposed_as", "standard_inside", "skew_after",
@@ -148,41 +154,61 @@ def yeo_johnson_lambda(values: np.ndarray, level: float) -> PowerLambda:
                        standard_inside=False)
 
 
-def straightening_power_of(values: np.ndarray, seed: int) -> dict[str, object] | None:
-    """The power that straightens a number column whose Training values are `values`
-    (`fitted_power_of`), or None where there is nothing to straighten: too few values, a skew
-    within SKEW_LIMIT, one no power brings nearer 0, or only two different values, which any
-    power leaves as two."""
+def straightening_power_of(values: np.ndarray) -> dict[str, object] | None:
+    """The power that straightens a number column whose Training values are `values`, every one
+    of them read (`fitted_power_of`), or None where there is nothing to straighten: too few
+    values, a skew within SKEW_LIMIT, one no power brings nearer 0, or only two different
+    values, which any power leaves as two. Refused, with why, where the column is skewed and no
+    power can be fitted to it."""
     present = values[np.isfinite(values)]
-    if len(present) < FEWEST_VALUES:
+    if len(present) < FEWEST_VALUES or len(np.unique(present)) < 3:
         return None
-    sampled = present[stated_sample(len(present), TRANSFORM_SAMPLE_ROWS, seed).rows]
-    if len(np.unique(sampled)) < 3:
-        return None
-    skew = float(stats.skew(sampled, bias=False))
+    skew = float(stats.skew(present, bias=False))
     if not abs(skew) > SKEW_LIMIT:
         return None
-    power = fitted_power_of(present, seed)
-    straightened = straightened_values_of(sampled, power)
-    if (not np.isfinite(straightened).all()
-            or not abs(float(stats.skew(straightened, bias=False))) < abs(skew)):
+    try:
+        power = fitted_power_of(present)
+    except RuntimeError as failure:
+        refuse(_no_power_text(failure))
+    straightened = straightened_values_of(present, power)
+    if not np.isfinite(straightened).all():
+        refuse(f"The power that fits it best, {power_text_of(power)}, gives a number too large "
+               "to hold.")
+    if not abs(float(stats.skew(straightened, bias=False))) < abs(skew):
         return None
     return power
 
 
-def fitted_power_of(values: np.ndarray, seed: int) -> dict[str, object]:
+def fitted_power_of(values: np.ndarray, seed: int | None = None) -> dict[str, object]:
     """The power transform that fits a number column's Training `values` best, by maximum
-    likelihood on at most TRANSFORM_SAMPLE_ROWS of them drawn with `seed`: Box–Cox where every
-    one is above zero, else Yeo–Johnson. Box–Cox's `lowest` is the smallest of them, which any
-    later value below it is raised to, a positive one too. Yeo–Johnson reads any number as it
-    is."""
+    likelihood on every one of them: Box–Cox where every one is above zero, else Yeo–Johnson.
+    With a `seed`, its λ is fitted as before version 0.7, on a sample of at most
+    TRANSFORM_SAMPLE_ROWS of them, so a model of an earlier run is made again as it was.
+    Box–Cox's `lowest` is the smallest of them, which any later value below it is raised to, a
+    positive one too. Yeo–Johnson reads any number as it is. SciPy raises a RuntimeError where
+    its search for the λ finds none."""
     present = values[np.isfinite(values)]
-    sampled = present[stated_sample(len(present), TRANSFORM_SAMPLE_ROWS, seed).rows]
+    read = present
+    if seed is not None:
+        read = present[stated_sample(len(present), TRANSFORM_SAMPLE_ROWS, seed).rows]
     if (present > 0).all():
         return {"transform": "box_cox",
-                "lambda": float(stats.boxcox_normmax(sampled, method="mle")),
+                "lambda": float(stats.boxcox_normmax(read, method="mle")),
                 "lowest": float(present.min())}
-    return {"transform": "yeo_johnson", "lambda": float(stats.yeojohnson_normmax(sampled))}
+    return {"transform": "yeo_johnson", "lambda": float(stats.yeojohnson_normmax(read))}
+
+
+def _no_power_text(failure: Exception) -> str:
+    """Why no power could be fitted to a column, from SciPy's `failure`, as sentences."""
+    return ("The search for the power that fits it best found none. SciPy's own message: "
+            f"{str(failure).strip().rstrip('.')}.")
+
+
+def zero_flag_of(values: np.ndarray) -> np.ndarray:
+    """1 where a number column's `values` are zero and 0 on every other row, one with no value
+    among them: what a model reads beside the number where zero is a case of its own, such as
+    no order at all."""
+    return (values == 0).astype(np.float64)
 
 
 def straightened_values_of(values: np.ndarray, power: dict[str, object]) -> np.ndarray:
@@ -747,17 +773,17 @@ def transform_row(name: str) -> TransformRow:
 def power_transform_table(columns: dict[str, pd.Series], predictors: list[str],
                           seed: int, level: float) -> pd.DataFrame:
     """For each number Predictor `predictors` names, read from `columns` and never any other
-    column, so never a Target: how skewed it is, and the power transform that would make it
-    less so (the Statistics guide's "Skew and the Q–Q correlation" entry). The Artifact
-    prepare's transform Proposals cite. One row per number Predictor, in their order: its
-    `rows` present and `rows_sampled`, a seeded sample of at most TRANSFORM_SAMPLE_ROWS of them
-    drawn with `seed`; its `skew` and `qq_correlation`, the correlation of its normal Q–Q plot
-    (1 for a straight line); the `transform`, "box_cox" when every value is above zero and
-    "yeo_johnson" otherwise; λ's `lambda_estimate`, `interval_low` and `interval_high` (at
-    confidence `level`), and the `lambda_proposed`, named `proposed_as`; the `skew_after` and
-    `qq_correlation_after` that λ gives; whether it is `proposed`; and the `reason`. A transform
-    is proposed when the skew is beyond ±1, the λ proposed changes something, and the Q–Q
-    correlation rises: judged by the size of the skew and the straightness of the Q–Q plot,
+    column, so never a Target: how skewed it is, and the power transform that would make it less
+    so (the Statistics guide's "Skew and the Q–Q correlation" entry). One row per number
+    Predictor, in their order: its `rows` present and `rows_sampled`, a seeded sample of at most
+    TRANSFORM_SAMPLE_ROWS of them drawn with `seed`; its `skew` and `qq_correlation`, the
+    correlation of its normal Q–Q plot (1 for a straight line); the `transform`, "box_cox" when
+    every value is above zero and "yeo_johnson" otherwise; λ's `lambda_estimate`, `interval_low`
+    and `interval_high` (at confidence `level`), and the `lambda_proposed`, named `proposed_as`;
+    the `skew_after` and `qq_correlation_after` that λ gives; whether it is `proposed`, that is,
+    would help; and the `reason`. Where no power could be fitted, the row holds the shape alone.
+    A transform would help when the skew is beyond ±1, the λ proposed changes something, and the
+    Q–Q correlation rises: judged by the size of the skew and the straightness of the Q–Q plot,
     never a normality test's p-value, which at this many rows calls almost every column not
     normal."""
     rows = []
@@ -782,6 +808,46 @@ def power_transform_proposals(table: pd.DataFrame, artifact_id: str,
                         "lambda": float(row["lambda_proposed"])},
                 evidence=_power_evidence(row, level), artifact_ids=[artifact_id]))
     return proposals
+
+
+def asked_transform_proposals(table: pd.DataFrame, asked: list[str], artifact_id: str,
+                              level: float) -> list[Proposal]:
+    """A `transform:<column>` Proposal for each column of `power_transform_table`'s `table`
+    that is among `asked`, those the Run file holds a Decision for: how a person adds a
+    transform by hand, and how a Run file from before 0.7 keeps the ones it accepted. Its
+    change is the table's power, for the Decision to keep or change. Where the table has none,
+    its λ is None, which only a Decision that gives a λ can go ahead with."""
+    rows = table[table["predictor"].isin(asked)]
+    proposals = [
+        replace(proposal, evidence=f"{_asked_text(proposal.columns[0])} {proposal.evidence}")
+        for proposal in power_transform_proposals(rows, artifact_id, level)]
+    helped = {proposal.columns[0] for proposal in proposals}
+    for row in rows.to_dict("records"):
+        name = row["predictor"]
+        if name in helped:
+            continue
+        if pd.notna(row["lambda_proposed"]):
+            change = {"transform": row["transform"], "lambda": float(row["lambda_proposed"])}
+            found = f"The table of shapes finds no need for one: {row['reason']}"
+        else:
+            # A column of too few values has no transform either: Yeo–Johnson takes any number.
+            transform = row["transform"] if pd.notna(row["transform"]) else "yeo_johnson"
+            change = {"transform": transform, "lambda": None}
+            found = (f"The table of shapes has no λ for one: {row['reason']} To make one, give "
+                     "a λ of your own as the Decision's new_value.")
+        proposals.append(Proposal(
+            id=f"transform:{name}", step=STEP, columns=[name], change=change,
+            evidence=(f"{_asked_text(name)} {found} "
+                      f"The transform is a new column beside {name}, which stays. Only {name} "
+                      "was read, never a Target."),
+            artifact_ids=[artifact_id]))
+    return proposals
+
+
+def _asked_text(name: str) -> str:
+    """Why the transform of the column `name` has a Proposal, as its evidence opens."""
+    return (f"The Run file holds a Decision on a transform of {name}, so this is its "
+            "Proposal.")
 
 
 def date_proposals(columns: dict[str, pd.Series], predictors: list[str],
@@ -852,20 +918,21 @@ def _power_transform_row(name: str, values: np.ndarray, seed: int,
     transform = "yeo_johnson"
     if np.all(present > 0):
         transform = "box_cox"
+    skew, qq = _shape_of(sampled)
     try:
         power = _power_lambda_of(transform, sampled, level)
-    except Refused as refusal:
+    except (Refused, RuntimeError) as failure:
+        why = str(failure) if isinstance(failure, Refused) else _no_power_text(failure)
         return {"predictor": name, "rows": len(present), "rows_sampled": sample.size,
-                "seed": seed, "transform": transform, "proposed": False,
-                "reason": str(refusal)}
-    skew, qq = _shape_of(sampled)
+                "seed": seed, "skew": skew, "qq_correlation": qq, "transform": transform,
+                "proposed": False, "reason": f"No power was fitted to {name}. {why}"}
     skew_after, qq_after = _shape_after(sampled, transform, power.proposed)
     reason_not_proposed = _reason_not_proposed(skew, qq, qq_after, transform, power, level)
     reason = reason_not_proposed
     if reason_not_proposed is None:
         reason = (f"Its skew is beyond ±{number_text(SKEW_LIMIT)}, and λ "
-                  f"{number_text(power.proposed, pastable=True)} straightens its Q–Q plot: "
-                  "proposed.")
+                  f"{number_text(power.proposed, pastable=True)} would straighten its Q–Q "
+                  "plot.")
     return {"predictor": name, "rows": len(present), "rows_sampled": sample.size,
             "seed": seed, "skew": skew, "qq_correlation": qq, "transform": transform,
             "lambda_estimate": power.estimate, "interval_low": power.interval[0],
@@ -914,7 +981,7 @@ def _reason_not_proposed(skew: float, qq: float, qq_after: float, transform: str
     if transform == "yeo_johnson" and low <= 1.0 <= high:
         return f"λ 1, which changes nothing, lies inside λ's {level_text(level)} interval."
     if qq_after <= qq:
-        return (f"The λ proposed would not straighten its Q–Q plot (its correlation goes from "
+        return (f"That λ would not straighten its Q–Q plot (its correlation goes from "
                 f"{number_text(qq)} to {number_text(qq_after)}).")
     return None
 

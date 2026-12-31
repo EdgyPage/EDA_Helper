@@ -217,7 +217,7 @@ def _comparison_reasons_of(stages: list[SearchStageResult]) -> dict[str, str]:
     name, where two lists were compared."""
     reasons = {}
     for stage in stages:
-        if stage.stage == PREPARATION_STAGE:
-            continue
-        reasons |= {comparison.stand_in: comparison.reason for comparison in stage.comparisons}
+        if stage.stage in (*search.LIST_STAGES, search.FAMILY_STAGE):
+            reasons |= {comparison.stand_in: comparison.reason
+                        for comparison in stage.comparisons}
     return reasons

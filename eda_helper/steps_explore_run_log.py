@@ -55,6 +55,7 @@ from .suite_models import (
     ELASTIC_NET_FOLDS, QUANTILE_SAMPLE_ROWS, SVM_C, SVR_C, SVR_EPSILON, TREE_LEAF_ROWS,
     TIME_TO_EVENT, TREE_LEAF_SHARE, ModelRows, TimeToEventFit,
 )
+from .suite_transforms import ZERO_FLAG
 from .text import number_text, signed_number_text
 from .wording import as_sentence, count_of, joined_as_list
 
@@ -309,7 +310,7 @@ def log_models(inputs: StepInputs, profile: dict[str, object], searched: Searche
     _log_features(log, inputs, profile, setup, decided)
     _log_interactions(log, rows, setup, cards)
     named_fills = inputs.run_file["columns"]["fills"]
-    _log_what_is_read(log, rows.target, result, named_fills, decided)
+    _log_what_is_read(log, setup, result, named_fills, decided)
     _log_constants(log, inputs, rows.target)
     log_search(log, rows, setup, result, cards)
     rows_read = _rows_by_part_of(rows)
@@ -528,7 +529,7 @@ def _columns_wanted(profile: dict[str, object], setup: dict[str, object],
         names.append(profile["unit_key"])
     for card in cards:
         names += [each["name"] for each in card["predictors"]]
-    for item in setup.get("features", []):
+    for item in _made_predictors_of(setup):
         names += item["names"]
     return [name for name in names_behind(names, sources) if name not in sources]
 
@@ -538,12 +539,18 @@ def _sources_of_what_was_made(profile: dict[str, object], setup: dict[str, objec
                               ) -> dict[str, list[str]]:
     """The columns each Predictor explore made is made from, by its name."""
     sources = {indicator: [column] for indicator, column in indicators.items()}
-    for item in setup.get("features", []):
+    for item in _made_predictors_of(setup):
         sources |= dict.fromkeys(item["names"], _feature_sources_of(item, profile))
     for card in cards:
         for item in card.get("interactions", []):
             sources |= dict.fromkeys(item["made"], item["columns"])
     return sources
+
+
+def _made_predictors_of(setup: dict[str, object]) -> list[dict[str, object]]:
+    """Each Predictor explore made from one column, with its recipe: the rote features, then the
+    zero flags the search offered."""
+    return [*setup.get("features", []), *setup.get("search", {}).get("zero_flags", [])]
 
 
 def _feature_sources_of(item: dict[str, object], profile: dict[str, object]) -> list[str]:
@@ -593,20 +600,21 @@ def _log_features(log: list[LogRow], inputs: StepInputs, profile: dict[str, obje
     accepted it."""
     target = setup["target"]
     groups_copies = units_with_copies_of(inputs.study_folder, profile, setup) is not None
-    for item in setup["features"]:
+    for item in _made_predictors_of(setup):
         fitted = item["parameters"]
+        evidence = MODELS_PROFILE if item["kind"] == ZERO_FLAG else FEATURE_TABLE
         settings = _feature_settings_of(item, inputs.run_file)
         if item["kind"] in _LEARNED_BY_UNIT:
             settings |= {"unit": profile["split_unit"], "groups_copies": groups_copies}
         for name in item["names"]:
             by, whose = _who_settled(name, decided, is_named=item["kind"] in _ASKED_FOR)
             record_action(log, "feature_made", by=by, target=target, column=name,
-                          evidence=artifact_id_of(FEATURE_TABLE, target),
+                          evidence=artifact_id_of(evidence, target),
                           parameters={"kind": item["kind"], "sources": item["sources"],
                                       "names": item["names"], "settings": settings,
                                       "fills_its_source": "source_fill" in fitted},
                           reason=f"Made from {joined_as_list(list(item['sources']))} "
-                                 f"({item['kind']}) for the models to read.{whose}")
+                                 f"({item['kind']}), so a model can read it.{whose}")
 
 
 def _who_settled(name: str, decided: dict[str, Decision], *, is_named: bool) -> tuple[str, str]:
@@ -706,11 +714,12 @@ def _log_interactions(log: list[LogRow], rows: ModelRows, setup: dict[str, objec
                        "models to read.")
 
 
-def _log_what_is_read(log: list[LogRow], target: str, result: StepResult,
+def _log_what_is_read(log: list[LogRow], setup: dict[str, object], result: StepResult,
                       named_fills: dict[str, str], decided: dict[str, Decision]) -> None:
     """Add a row for each fill, each part's rows left out, and the interactions tried. A fill is
     the person's where the Run file names it, in `named_fills`, or a Decision of `decided`
     accepted it."""
+    target = setup["target"]
     fills = artifact_of(result, artifact_id_of("table:model-fills", target), missing_ok=True)
     if fills is not None:
         for fill in fills.data.to_dict("records"):
@@ -737,8 +746,11 @@ def _log_what_is_read(log: list[LogRow], target: str, result: StepResult,
     tried = artifact_of(result, artifact_id_of(INTERACTION_TESTS, target), missing_ok=True)
     if tried is not None:
         kept = tried.data.loc[tried.data["kept"].astype(bool), "name"].tolist()
+        parameters = {"kept": kept, "tried": len(tried.data)}
+        if setup.get("not_straightened"):
+            parameters["not_straightened"] = setup["not_straightened"]
         record_action(log, "interactions_read", target=target, answer=str(len(kept)),
-                      evidence=tried.id, parameters={"kept": kept, "tried": len(tried.data)},
+                      evidence=tried.id, parameters=parameters,
                       reason=f"The run tried {count_of(len(tried.data), 'interaction')} on "
                              f"Validation and kept {number_text(len(kept))}.")
 
@@ -759,7 +771,8 @@ def _log_constants(log: list[LogRow], inputs: StepInputs, target: str) -> None:
             "tree_leaf_rows": TREE_LEAF_ROWS, "tree_leaf_share": TREE_LEAF_SHARE,
             "svm_c": SVM_C, "svr_c": SVR_C, "svr_epsilon": SVR_EPSILON,
             "smote_neighbours": SMOTE_NEIGHBOURS, "balance_bytes": BALANCE_BYTES,
-            "nearest_bytes": NEAREST_BYTES, "resamples": resamples_of(level),
+            "nearest_bytes": NEAREST_BYTES, "power_rows": "every Training row",
+            "resamples": resamples_of(level),
             "interval_ends": list(interval_ends_of(level))}})
 
 

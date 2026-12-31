@@ -14,7 +14,6 @@ import pandas as pd
 from . import intervals, screens, search, understanding
 from .artifacts import artifact_id_of
 from .clean_dataset import TRAINING, VALIDATION
-from .moves import PREPARATION_STAGE
 from .predictor_record import ListComparison, ModelReliance, PredictorRow, predictor_record_of
 from .records import ArtifactData, SearchStageResult, StepInputs
 from .run_plan import BASELINE_ROW
@@ -429,9 +428,9 @@ def _list_comparisons_of(found: _SearchRows, stages: list[SearchStageResult], cy
                          ) -> Iterator[ListComparison]:
     """Each paired comparison of two Predictor lists in the `stages` of one `cycle`, with the
     Predictors the model read from each. A Family's isn't one: two models can have made its
-    fits. Nor is a preparation's, whose two fits read one list."""
+    fits. Nor is another move's, whose two fits read one list."""
     for stage, choices_so_far in _stages_with_choices(found, stages):
-        if stage.stage in (search.FAMILY_STAGE, PREPARATION_STAGE):
+        if stage.stage not in search.LIST_STAGES:
             continue
         for made in stage.comparisons:
             if made.gain is None or made.interval is None:

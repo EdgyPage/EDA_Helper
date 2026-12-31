@@ -16,6 +16,7 @@ from types import SimpleNamespace
 import numpy as np
 import pandas as pd
 import pytest
+from scipy import stats
 
 from eda_helper import (cache, clean_dataset, encodings, features, model_cards, read,
                         replay_functions, replay_recipe, replay_script, report_publish,
@@ -514,6 +515,41 @@ def test_a_script_of_units_of_copies_names_their_column() -> None:
     assert "exact copies" in steps["read_split"]["note"]
     assert steps["note_targets_and_units"]["parameters"] == {"target": "late", "unit": None}
     assert list(steps["read_columns"]["parameters"]["columns"]) == ["late", "site"]
+
+
+# --- A power, before 0.7 and since ------------------------------------------------------------
+
+
+@pytest.mark.parametrize("since", ["before 0.7", "0.7"])
+def test_a_script_fits_a_power_on_the_rows_its_run_did(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, since: str) -> None:
+    """A run log from before 0.7 doesn't say which rows a power read: a seeded sample."""
+    model = an_ols(["km", "km by kg"], interactions={"km by kg": interaction_of(
+        "centered product", "km by kg", ["km", "kg"], searched=True, centers=None,
+        straightened={"km": None})})
+    model.fitted["straightened"] = ["km"]
+    if since == "0.7":
+        model.constants["power_rows"] = "every Training row"
+    script_of(model, tmp_path)
+    steps = {step["function"]: step["parameters"]
+             for step in replay_recipe.recipe_of(model)["steps"]}
+    seed = {} if since == "0.7" else {"seed": 0}
+    for name in ("add_centered_product", "straighten_columns"):
+        assert {key: value for key, value in steps[name].items() if key == "seed"} == seed
+
+    monkeypatch.setattr(suite_transforms, "TRANSFORM_SAMPLE_ROWS", 60)
+    km = np.exp(np.random.default_rng(3).normal(size=400))
+    training = np.arange(400) < 300
+    read = km[training]
+    if since == "before 0.7":
+        read = read[cache.stated_sample(300, 60, 0).rows]
+    made = replay_functions.straighten_columns(
+        {"part": np.where(training, suite_models.TRAINING, suite_models.VALIDATION),
+         "predictors": {"km": km}},
+        **steps["straighten_columns"])["predictors"]["km"]
+    power = {"transform": "box_cox", "lambda": stats.boxcox_normmax(read, method="mle"),
+             "lowest": km[training].min()}
+    np.testing.assert_allclose(made, suite_transforms.straightened_values_of(km, power))
 
 
 # --- What a script says of its own steps ------------------------------------------------------

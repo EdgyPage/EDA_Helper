@@ -25,9 +25,21 @@ from .suite_models import CHANCE_TYPES, ModelRows, ScoreRefusal
 # The moves' names that other modules read. A move's options are the choices `suite.pin` allows
 # for it, by the pin's key.
 STAGE_PINS = {"missing_values": "fills", "rote_features": "features",
-              "interactions": "interactions", "predictors": "predictors",
+              "zero_flags": "zero_flags", "interactions": "interactions",
+              "predictors": "predictors",
               "class_balance": "weights", "preparation": "preparation"}
 PREDICTORS_STAGE = "predictors"
+# The flag beside each number column that says where it is zero.
+ZERO_FLAGS_STAGE = "zero_flags"
+# The fewest zeros a number column has on the Training rows, and other values, for that flag:
+# what a flag is worth is a mean over the rows of each kind.
+FEWEST_ZEROS = 20
+# What its two options are, as the Report and the Data packet say it.
+ZERO_FLAGS_MEANING = (
+    f"on gives the model a flag beside each number column with at least {FEWEST_ZEROS} zeros "
+    f"and {FEWEST_ZEROS} other values in the Training part: 1 where the column is zero, and 0 "
+    "elsewhere. The number itself stays. off reads the numbers alone, and is kept unless on is "
+    "shown better.")
 # Only a Target of classes has a class balance to choose.
 CLASS_BALANCE_STAGE = "class_balance"
 # In this one each model that straightening can change compares, by its own scores, its number
@@ -83,11 +95,12 @@ class Start:
 
     The rest is what the moves made (`Offer.made`), which `Move.leave` reads: `features`, the
     rote features the plain fit made; `interactions`, each interaction's columns, best first by
-    the screen, and `interaction_sources`, the columns each of those is made from, by its name;
-    `lists`, each Predictor list by name, `missing_lists`, why each other one isn't there,
-    `screened`, what each Predictor screen that ran found, and `screen_notes`, what to know of
-    how they ran; and `powers`, the power that straightens each skewed number column of the
-    dataset, learned once on every Training row."""
+    the screen, and `interaction_sources`, the columns each of those, and each zero flag, is
+    made from, by its name; `zero_flags`, the flag beside each number column that has one, by
+    the column; `lists`, each Predictor list by name, `missing_lists`, why each other one isn't
+    there, `screened`, what each Predictor screen that ran found, and `screen_notes`, what to
+    know of how they ran; and `powers`, the power that straightens each skewed number column of
+    the dataset, learned once on every Training row."""
 
     rows: ModelRows
     columns: dict[str, pd.Series]
@@ -98,6 +111,7 @@ class Start:
     listed_by_pins: list[str | None] | None = None
     blanket_source: ArtifactData | None = None
     features: frozenset[str] = frozenset()
+    zero_flags: dict[str, str] = field(default_factory=dict)
     interactions: list[list[str]] = field(default_factory=list)
     interaction_sources: dict[str, list[str]] = field(default_factory=dict)
     lists: dict[str, list[str]] = field(default_factory=dict)
@@ -123,14 +137,17 @@ class Reads:
 @dataclass(frozen=True, kw_only=True)
 class Offer:
     """What a move offers a branch: its `options`, the plain fit's among them, and the `reason`
-    for them, with `scores`, the cheap score of an option where it has one. `rows` are the
+    for them, with `scores`, the cheap score of an option where it has one, and `refused`, an
+    option and why, for each thing it could not make, such as one column's power. With no
+    options, it offers nothing and only says what it refused. `rows` are the
     start's with the columns the options read, None where it adds none; `saved` is what it adds
     to `setup["search"]`, which `Move.replay` is given back; and `made` the fields of `Start` it
     fills in for the moves after it."""
 
-    options: Sequence[str]
-    reason: str
+    options: Sequence[str] = ()
+    reason: str = ""
     scores: Mapping[str, float] = field(default_factory=dict)
+    refused: Sequence[tuple[str, str]] = ()
     rows: ModelRows | None = None
     saved: dict[str, object] = field(default_factory=dict)
     made: dict[str, object] = field(default_factory=dict)
@@ -143,11 +160,16 @@ class Move:
 
     `kept_option` is the one the search keeps unless another is shown better by a paired
     interval (`comparison_of` then says which was taken and why); None takes the smallest loss.
+    Where the two can't be compared, only a move that `replaces_list` takes the smaller loss.
     The two stand-ins try a move and every model takes its stand-in's choice, unless it is
     `by_model`: then each model it is `for_model` tries it, after every list is chosen, and
     keeps `kept_option` wherever no interval shows another better. With `merges_same_reads`,
     options that leave a model the same Predictors are tried once. `replaces_list` marks the
-    move that gives the Predictor list the others change, so what it leaves comes first.
+    move that gives the Predictor list the others change, so what it leaves comes first. A move
+    that `reads_every_row` is tried on every Training row, as one tried `by_model` is; the
+    others read the stages' sample. One that `is_silent_when_idle` leaves every Checkpoint's
+    fingerprint as it was where it offers nothing, so a run begun before the move was here goes
+    on from the fits it saved.
     `checks_runner_up` has the best models try its second-best option once their settings are
     chosen."""
 
@@ -158,6 +180,8 @@ class Move:
     by_model: bool = False
     merges_same_reads: bool = False
     replaces_list: bool = False
+    reads_every_row: bool = False
+    is_silent_when_idle: bool = False
     checks_runner_up: bool = False
 
     def applies_to(self, _target_type: str) -> bool:
@@ -241,7 +265,8 @@ class Entry:
     refused, and `comparison` is the paired comparison that decided a choice, if one did.
     `candidate` is the model's one taken in the end, on its last choice alone. `cycle` counts
     from 1. `number` is the number of the fit the entry is about (`fit_numbers`), None where it
-    is about none."""
+    is about none, and `rows_read` how many Training rows the fits of an offer read, where it
+    has any of its own."""
 
     kind: str
     step: str
@@ -254,6 +279,7 @@ class Entry:
     candidate: SearchCandidate | None = None
     cycle: int = 1
     number: int | None = None
+    rows_read: int | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -272,12 +298,13 @@ class Record:
 
     @property
     def stages(self) -> list[SearchStageResult]:
-        """Each step that offered options, with its trials and choices."""
-        by_step: dict[str, list[Entry]] = {}
+        """Each step that offered options, in the order it did, with its trials and choices."""
+        by_step: dict[str, list[Entry]] = {entry.step: [] for entry in self.entries
+                                           if entry.kind == OFFER}
         for entry in self.entries:
-            by_step.setdefault(entry.step, []).append(entry)
-        return [_stage_of(step, entries) for step, entries in by_step.items()
-                if entries[0].kind == OFFER]
+            if entry.step in by_step:
+                by_step[entry.step].append(entry)
+        return [_stage_of(step, entries) for step, entries in by_step.items()]
 
     @property
     def losses(self) -> list[float | None]:

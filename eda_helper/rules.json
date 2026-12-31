@@ -402,6 +402,10 @@
      "off",
      "on"
     ],
+    "zero_flags": [
+     "off",
+     "on"
+    ],
     "interactions": [
      0,
      10,

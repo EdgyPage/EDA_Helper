@@ -18,6 +18,7 @@ from .steps_prepare import (
     COLUMN_SUMMARY_ID, COMBINATIONS_ID, CONFIRMED_TYPES_FORM_ID, CONFIRMATION_SENTENCE_KEY,
     DATA_QUALITY_ID, DATE_COLUMNS_ID, DUPLICATES_ID, LEFT_OUT_COLUMN, POWER_TRANSFORMS_ID,
     SPLIT_CHECKS_ID, SPLIT_COVERAGE_ID, SPLIT_MERGES_ID, SPLIT_PROPOSAL_ID, TYPES_FORM_ID,
+    WHY_NO_TRANSFORM,
 )
 from .suite_transforms import transform_row
 from .wording import count_of
@@ -67,22 +68,23 @@ def _sampled_sentence(links: report.ReportLinks) -> str:
 
 
 def _transforms_html(inputs: StepInputs, links: report.ReportLinks) -> str:
-    """Each transform's table and each transform Proposal, with the Statistics guide's entry
-    for each kind of transform proposed."""
+    """Each number column's shape, with why no transform is proposed for one, then each table
+    and Proposal of the new columns, with the Statistics guide's entry for each kind."""
     proposals = _result(inputs, "transform_proposals").proposals
-    if not proposals:
-        return ("<p>No transform was proposed: no number column was skewed, and no date or "
-                "combination was offered.</p>")
     entries = [SKEW_ENTRY]
     for proposal in proposals:
         entries.append(transform_row(str(proposal.change["transform"])).guide_entry)
     guide = ", ".join(report.guide_link(entry, links) for entry in dict.fromkeys(entries))
-    shown = ["<p>Each transform makes a new column and keeps the column it was made from. It "
+    shown = [f"<p>{page.escaped_text(WHY_NO_TRANSFORM)}</p>",
+             "<p>Each transform makes a new column and keeps the column it was made from. It "
              "reads only the columns it is made from, never a Target. "
              f'<span class="method">The Statistics guide explains each: {guide}</span>.</p>']
     for artifact_id in (POWER_TRANSFORMS_ID, DATE_COLUMNS_ID, COMBINATIONS_ID):
         if artifact_id in links.artifacts:
             shown.append(artifact_table_html(links.artifacts[artifact_id]))
+    if not proposals:
+        shown.append("<p>No date or combination was offered, so there is nothing to "
+                     "decide here.</p>")
     for proposal in proposals:
         shown.append(proposal_html(
             proposal, decision_of(proposal.id, inputs), links))

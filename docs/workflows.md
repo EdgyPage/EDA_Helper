@@ -46,7 +46,7 @@ flowchart TD
     s3{"3. Propose each column's type"}
     s4{"4. Propose a #quot;was missing#quot; column beside a column with gaps, columns to drop, an identifier as the Unit key, and a column of many levels as a Grouping column, with the levels models keep"}
     s5{"5. Check each data quality rule on every row, and propose removing duplicate rows and the rows that repeat a Unit key"}
-    s6{"6. Propose transforms, each a new column beside its raw one, judged on each column's own shape (its skew), never on a Target"}
+    s6{"6. Show each number column's shape (its skew), and propose the new columns made from dates and combinations, never reading a Target"}
     s7{"7. Propose the Split into the Training, Validation and Confirmation parts"}
     s8["8. Export the Clean dataset"]
     s9["9. Write the Report"]
@@ -71,7 +71,7 @@ flowchart TD
 | 3 | Propose each column's type | `steps_prepare.type_proposals` | columns | ◆ |
 | 4 | Propose a "was missing" column beside a column with gaps, columns to drop, an identifier as the Unit key, and a column of many levels as a Grouping column, with the levels models keep | `steps_prepare.column_proposals` | decisions | ◆ |
 | 5 | Check each data quality rule on every row, and propose removing duplicate rows and the rows that repeat a Unit key | `steps_prepare.data_quality` | quality_rules, decisions | ◆ |
-| 6 | Propose transforms, each a new column beside its raw one, judged on each column's own shape (its skew), never on a Target | `steps_prepare.transform_proposals` | objective.confidence, combinations, decisions | ◆ |
+| 6 | Show each number column's shape (its skew), and propose the new columns made from dates and combinations, never reading a Target | `steps_prepare.transform_proposals` | objective.confidence, combinations, decisions | ◆ |
 | 7 | Propose the Split into the Training, Validation and Confirmation parts | `steps_prepare.split_proposal` | columns, split, decisions | ◆ |
 | 8 | Export the Clean dataset | `steps_prepare.clean_dataset_export` | columns, split, decisions |  |
 | 9 | Write the Report | `report_prepare.prepare_report` | inputs, compare_with, decisions |  |

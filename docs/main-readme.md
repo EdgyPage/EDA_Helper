@@ -227,7 +227,8 @@ place of the ones there, leave every other key as it is, and save the file.
 ```json
 {
   "inputs": {"raw_data_sources": ["orders.zip"]},
-  "split": {"date_column": "order_date", "seed": 2024}
+  "split": {"date_column": "order_date", "seed": 2024},
+  "decisions": {"transform:distance_km": {"answer": "change", "reason": "Read distance on a log scale.", "date": "2026-12-30", "new_value": 0, "made_in_bulk": false, "stale": false}}
 }
 ```
 
@@ -235,6 +236,10 @@ place of the ones there, leave every other key as it is, and save the file.
 - `split.date_column` names the column of dates the Split keeps in time order.
 - `split.seed` fixes the Split's draw, so your numbers match this page. With your own data,
   leave it `null`: the Toolbox then picks a seed, and records it.
+- `decisions` asks for a column that prepare doesn't propose: the log of `distance_km`, a new
+  column named `distance_km_log`. The 0 is the power that means a log. Keep `answer`,
+  `made_in_bulk` and `stale` as they are written here. Your own data needs no such line: explore
+  tries the log of a skewed column itself.
 
 You get: `run.json` saved with these values. Nothing runs yet.
 
@@ -242,7 +247,7 @@ Done when `run.json` is saved; go to step 7.
 
 - If your own Raw data comes as two files with the same columns, name both, and prepare stacks
   them into one Clean dataset: `["orders-2024.csv", "orders-2025.csv"]`.
-- If you would rather edit in the Dashboard, step 15 shows how; prepare needs only these three
+- If you would rather edit in the Dashboard, step 15 shows how; prepare needs only these
   values, so a text editor is quicker here.
 
 ### Step 7. Open the run from its Workflow notebook
@@ -399,10 +404,11 @@ You get: three more stops.
   to group by, and which suppliers the models keep apart; and `order_id` as the **Unit key**. A
   **Unit** is one thing the data follows, here an order; its Unit key is the identifier that
   names the same Unit in every dataset that tracks it.
-- `Step 6 of 8`: transforms, each a new column beside its raw one, such as `distance_km_log`,
-  the log of a skewed column. Each date also gets its day of the week, such as
-  `order_date_day_of_week`, and its days since the first date, such as
-  `order_date_days_since_first`.
+- `Step 6 of 8`: new columns, each beside its raw one: `distance_km_log`, the log you asked for
+  in `run.json`. The stop doesn't list that one, since your line there has already decided it.
+  Prepare proposes no other log, since whether one helps is for a model's score to say, and
+  explore finds out. Each date also gets its day of the week, such as `order_date_day_of_week`,
+  and its days since the first date, such as `order_date_days_since_first`.
 - `Step 7 of 8`: the Split, which states how many rows each part holds. The step 4 cell prints
   `Proposals accepted in bulk: 0` and
   `Skipped, since each carries a warning or a refusal, and left open for your Decision: 1 Proposal.`,
@@ -587,8 +593,8 @@ Done when `run.edit.json` is in the run's folder; go to step 16.
 
 Why these values:
 
-- `late` is offered one distance column, `distance_km_log`, the log of `distance_km` made at
-  prepare's `Step 6 of 8`. `order_value` is offered `distance_km`, `travel_minutes` and
+- `late` is offered one distance column, `distance_km_log`, the log of `distance_km` that
+  you asked for in step 6. `order_value` is offered `distance_km`, `travel_minutes` and
   `fuel_cost`, which say nearly the same thing. So the run shows one Target whose overlapping
   Predictors it prunes, and one with nothing to prune.
 - `priority` has three levels, so its claim is tested with Welch's ANOVA, which tests whether the

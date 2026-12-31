@@ -10,7 +10,8 @@ from dataclasses import replace
 from . import search
 from .clean_dataset import TRAINING, VALIDATION
 from .moves import (
-    HALVING_STEP, PREDICTORS_STAGE, PREPARATION_STAGE, STAGE_PINS, Move, Record, Start,
+    HALVING_STEP, PREDICTORS_STAGE, PREPARATION_STAGE, REFUSAL, STAGE_PINS, ZERO_FLAGS_STAGE,
+    Move, Record, Start,
 )
 from .steps_explore_interactions import _without
 from .steps_explore_model_rows import _part_positions_of
@@ -21,6 +22,12 @@ from .suite_models import model_row
 
 # Each stage `suite.pin` names by its key (`moves.STAGE_PINS` turned round).
 PINNED_STAGES = {key: stage for stage, key in STAGE_PINS.items()}
+# Why a stage whose options rest on the dataset's number columns has none here.
+NOTHING_TO_TRY = {
+    ZERO_FLAGS_STAGE: "No number column of the dataset has enough zeros among other values "
+                      "for a flag that would tell a model something new.",
+    PREPARATION_STAGE: "No number column of the dataset is skewed in a way a power would "
+                       "straighten."}
 
 
 def _search_rows_of(tried_moves: tuple[Move, ...], start: Start, plain: dict[str, str]
@@ -28,13 +35,17 @@ def _search_rows_of(tried_moves: tuple[Move, ...], start: Start, plain: dict[str
     """What the search of a branch reads: each of the `tried_moves`' offers from `start`, in
     order, each made from the rows and lists the ones before it left, and the options of each
     stage; with a warning for each pinned choice it can't fit. What a move saves of its offer
-    goes in `setup["search"]`, for the later steps and the Report."""
-    offers = {}
+    goes in `setup["search"]`, for the later steps and the Report, and what it couldn't make in
+    the search's record."""
+    offers, record = {}, Record()
     for move in tried_moves:
         offer = move.offer(start)
         if offer is None:
             continue
-        offers[move.name] = offer
+        for option, why in offer.refused:
+            record.add(REFUSAL, move.name, "", option, reason=why)
+        if offer.options:
+            offers[move.name] = offer
         start.setup["search"].update(offer.saved)
         start = replace(start, rows=start.rows if offer.rows is None else offer.rows,
                         **offer.made)
@@ -45,7 +56,7 @@ def _search_rows_of(tried_moves: tuple[Move, ...], start: Start, plain: dict[str
         PREDICTORS_STAGE: list(offers[PREDICTORS_STAGE].options)})
     found = _SearchRows(
         **vars(start), tried_moves=tried_moves, offers=offers, plain=plain, options=options,
-        lines=_search_lines_of(start.rows.target, options), pin={},
+        record=record, lines=_search_lines_of(start.rows.target, options), pin={},
         training=_part_positions_of(start.rows, TRAINING),
         validation=_part_positions_of(start.rows, VALIDATION))
     pin, warnings = _pinned_choices_of(found, start.inputs.run_file["suite"]["pin"], pinnable)
@@ -99,11 +110,13 @@ def _pinned_choices_of(found: _SearchRows, pin: dict[str, dict[str, object]],
 
 def _missing_reason_of(found: _SearchRows, stage: str | None, value: object,
                        choices: dict[str, str]) -> str:
-    """Why the search has no Predictor list or preparation `value` for a model pinned to it and
-    to its other stage `choices`, as a sentence; "" where it has one or `stage` picks
-    neither."""
-    if stage == PREPARATION_STAGE:
-        return "No number column of the dataset is skewed in a way a power would straighten."
+    """Why the search has no Predictor list, zero flags or preparation `value` for a model
+    pinned to it and to its other stage `choices`, as a sentence; "" where it has one or `stage`
+    picks neither."""
+    if stage in (ZERO_FLAGS_STAGE, PREPARATION_STAGE):
+        refused = [entry.reason for entry in found.record.entries
+                   if entry.kind == REFUSAL and entry.step == stage]
+        return " ".join([NOTHING_TO_TRY[stage], *refused])
     if stage != search.PREDICTORS_STAGE:
         return ""
     if value == search.REDUCED_LIST:

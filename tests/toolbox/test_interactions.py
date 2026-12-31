@@ -26,6 +26,7 @@ from scaling import (
     peak_bytes_of,
 )
 from test_clean_dataset import unit_key_study
+from test_suite_transforms import fails_to_bracket
 
 PREDICTORS = ["staff", "site", "noise_a", "noise_b"]
 
@@ -999,6 +1000,20 @@ def test_a_number_with_zeros_is_straightened_too() -> None:
     assert np.isfinite(values).all()
 
 
+def test_a_column_no_power_fits_is_read_raw_in_its_pair_and_the_tests_say_why(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(suite_transforms.stats, "boxcox_normmax", fails_to_bracket)
+    columns, training = _skewed_columns()
+    columns["target"] = columns["price"] * columns["height"]
+    columns["part"] = pd.Series(pd.Categorical(np.where(training, "training", "validation")))
+    result = interactions.test_interactions_of(
+        columns, "target", "numeric", [_candidate("price", "height")], seed=7, level=_LEVEL,
+        artifact_id=_CANDIDATE_ARTIFACT)
+    assert (result.table["operation"] == "product").sum() == 1
+    assert set(result.not_straightened) == {"price"}
+    assert "SciPy" in result.not_straightened["price"]
+
+
 @pytest.mark.parametrize("pair", [("price", "weight"), ("price", "site")])
 def test_a_straightened_pair_learns_from_training_and_is_made_again_from_its_change(
         pair: tuple[str, str]) -> None:
@@ -1076,7 +1091,7 @@ def test_making_a_pair_in_both_forms_scales_with_rows() -> None:
 
     def with_powers_at(rows: int) -> Callable[[], object]:
         columns, training = _skewed_columns(rows)
-        powers = interactions.TrainingPowers(columns, training, seed=0)
+        powers = interactions.TrainingPowers(columns, training)
         assert len(powers.pair_powers_of("product", ("price", "weight"))) == 2
         return lambda: interactions.interaction_features_of(
             columns, _candidate("price", "weight"), training_rows=training, powers=powers)
@@ -1087,10 +1102,9 @@ def test_making_a_pair_in_both_forms_scales_with_rows() -> None:
     # and the result). The two straightened columns are made twice, for their centers and for
     # the product, but never held twice. The features kept, both products and the ratio, are 24.
     check_peak_grows_at_most(with_powers_at, ROWS, 41)
-    # At these sizes learning a power peaks higher than that. It holds about 152 bytes for each
-    # value of its sample, at most 200,000, so 33,333 more here: 20 bytes a row. Drawing the
-    # sample holds three numbers of 8 for each Training value, two rows in three: 16 a row.
-    check_peak_grows_at_most(job_at, ROWS, 37)
+    # Learning a power peaks higher than that: it reads every Training value, two rows in three,
+    # and SciPy's search holds about 160 bytes for each, so 107 a row.
+    check_peak_grows_at_most(job_at, ROWS, 110)
 
 
 def test_a_difference_of_rounding_alone_is_said_as_none() -> None:

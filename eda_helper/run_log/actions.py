@@ -78,7 +78,9 @@ _CONSTANTS = (
     "are the fewest rows, and share of rows, in a tree's leaf; svm_c and svr_c are the weight "
     "of a miss in the kernel SVM for classes and for numbers, and svr_epsilon the miss it "
     "doesn't count; smote_neighbours are the neighbours SMOTE draws between; balance_bytes and "
-    "nearest_bytes are the memory SMOTE and k-nearest neighbours work in")
+    "nearest_bytes are the memory SMOTE and k-nearest neighbours work in; power_rows says "
+    "which rows a power that straightens a column is fitted on, and a run from before 0.7, "
+    "which has none, fitted it on a sample")
 
 _GRAPH = {"graph": "the Causal graph's version, such as causal-graph-1"}
 _ESTIMATED_FOR = _GRAPH | {"node": "the exposure's Node"}
@@ -452,7 +454,9 @@ ACTIONS: dict[str, Action] = {
     "interactions_read": Action(
         meaning="Interactions were tried, and each one kept was offered to the models.",
         columns=("target", "answer", "evidence"), parameters={
-            "kept": "the interactions kept", "tried": "how many were tried"}),
+            "kept": "the interactions kept", "tried": "how many were tried"},
+        may_fill={"not_straightened": "each skewed column that no power could be fitted to, "
+                                      "with why; its pairs were tried from it as it is"}),
     "constants_used": Action(
         meaning="The numbers and software versions that every fit of a Target used.",
         parameters={
@@ -525,7 +529,9 @@ ACTIONS: dict[str, Action] = {
             "score": "its score by a cheap measure, before any fit; empty where it has none"}),
     "option_refused": Action(
         meaning="The search refused a model an option before its fit, so none took a number. "
-                "An empty option is the whole model, refused before its settings were tried.",
+                "An empty option is the whole model, refused before its settings were tried. "
+                "An empty model is every model: the option couldn't be made for the column the "
+                "reason names.",
         columns=("target",), parameters=_AT_A_STAGE | {
             "model": "the kind of model, as the models table names it"}),
     "option_scored": Action(

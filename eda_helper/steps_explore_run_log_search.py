@@ -30,8 +30,8 @@ from .run_log.actions import PERSON, TOOLBOX
 from .run_log.log import numbered_name_of
 from .run_plan import BASELINE_ROW
 from .search import (
-    EVERY_PREDICTOR, FAMILY_STAGE, LIST_WORDS, NEIGHBOUR_MODEL, NEIGHBOUR_STAGE, NUMBER_LOSS,
-    PINNED_LIST, PREDICTORS_STAGE, REDUCED_LIST, loss_name_of,
+    EVERY_PREDICTOR, FAMILY_STAGE, LIST_STAGES, LIST_WORDS, NEIGHBOUR_MODEL, NEIGHBOUR_STAGE,
+    NUMBER_LOSS, PINNED_LIST, PREDICTORS_STAGE, REDUCED_LIST, loss_name_of,
 )
 from .steps_explore import MODELS_PROFILE, RULED_OUT, SEARCH_RUNGS, SEARCH_STAGES
 from .steps_explore_search_moves import ROTE_FEATURES_WORDS
@@ -215,6 +215,9 @@ def log_steps(log: list[LogRow], branch: Branch, tried: Record) -> None:
         if entry.kind == OFFER:
             action = "option_offered"
             parameters["score"] = entry.score
+            if entry.rows_read is not None:
+                reason = (f"{as_sentence(reason)} Its fits read "
+                          f"{number_text(entry.rows_read)} Training rows.")
         elif entry.kind == CHOICE:
             action = "option_chosen"
             parameters |= {"model": entry.model, "fit": entry.number, "score": entry.score,
@@ -412,7 +415,7 @@ def _log_stage(log: list[LogRow], target: str, evidence: str, stage: str, stand_
     the Predictors explore made, which a model can go without, and `neighbours_left_out` those
     k-nearest neighbours' own list leaves out."""
     names = tried["option"].astype(str).tolist()
-    is_list = stage in (PREDICTORS_STAGE, NEIGHBOUR_STAGE)
+    is_list = stage in LIST_STAGES
     if is_list:
         names = [list_name_of(row["option"], cycle=cycle,
                                without_rote=bool(row["rote_features_left_out"]))
