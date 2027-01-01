@@ -1,6 +1,6 @@
 """How the search says which of two Validation-scored options it took, and why: a Predictor list
 beside every Predictor, a model's skewed columns straightened beside its columns as they are, or
-its numbers with a flag where each is zero beside its numbers alone.
+its columns with flags made from them beside its columns alone.
 """
 
 from __future__ import annotations
@@ -24,8 +24,8 @@ REDUCED_LIST = "reduced"
 # each skewed one straightened first.
 AS_IS = "as_is"
 STRAIGHTENED = "straightened"
-# The two options of the zero flags: the numbers alone, which the search keeps unless the other
-# is shown better; and a flag beside each number column with enough zeros.
+# The two options of each kind of flag: the columns alone, which the search keeps unless the
+# other is shown better; and the flags beside them.
 NO_FLAGS = "off"
 WITH_FLAGS = "on"
 
@@ -101,17 +101,18 @@ def preparation_comparison_of(model: str, alternative: str, gain: PairedGain,
 
 
 def flags_comparison_of(model: str, alternative: str, gain: PairedGain,
-                        losses: dict[str, float], measure: str) -> StageComparison:
-    """The comparison of `model` on its numbers alone with it on a flag beside each that says
-    where it is zero, `alternative`; the rest are `list_comparison_of`'s."""
+                        losses: dict[str, float], measure: str, *, flags: str, alone: str
+                        ) -> StageComparison:
+    """The comparison of `model` on its columns `alone` with it on these `flags` beside them,
+    `alternative`, both in words; the rest are `list_comparison_of`'s."""
     difference, interval = _usable_gain_of(gain)
-    with_flags = f"{alternative} (a flag beside each number column that says where it is zero)"
+    with_flags = f"{alternative} ({flags})"
     if interval is None:
         why = scoring_note(gain.reason) if isinstance(gain, ScoreRefusal) else ""
         if NO_FLAGS not in losses:
             why = f" {NO_FLAGS} has no Validation score."
         reason = (f"{model} has no paired Validation interval to compare {with_flags} with "
-                  f"{NO_FLAGS} (the numbers alone).{why} So the search kept {NO_FLAGS}.")
+                  f"{NO_FLAGS} ({alone}).{why} So the search kept {NO_FLAGS}.")
     else:
         measured = _measured_text_of(
             difference, _without_rounding(interval, losses[NO_FLAGS]), measure,
@@ -120,16 +121,17 @@ def flags_comparison_of(model: str, alternative: str, gain: PairedGain,
                          f"not wholly above 0. So the search kept {NO_FLAGS}.")
         if interval[0] > 0:
             shown, ending = "was shown better", "wholly above 0. So the search took it."
-        reason = (f"For {model}, {with_flags} {shown} than {NO_FLAGS} (the numbers alone) on "
+        reason = (f"For {model}, {with_flags} {shown} than {NO_FLAGS} ({alone}) on "
                   f"these Validation rows. {measured}, {ending}")
     return StageComparison(stand_in=model, current=NO_FLAGS, alternative=alternative,
                            gain=difference, interval=interval, reason=reason)
 
 
-def kept_no_flags_reason(model: str) -> str:
-    """Why `model` reads its numbers alone where the search compared no two of its options."""
-    return (f"For {model}, a flag beside each number column that says where it is zero had no "
-            f"smaller Validation loss than the numbers alone, so the search kept {NO_FLAGS}.")
+def kept_no_flags_reason(model: str, *, flags: str, alone: str) -> str:
+    """Why `model` reads its columns `alone`, without these `flags`, where the search compared
+    no two of its options."""
+    return (f"For {model}, {flags} had no smaller Validation loss than {alone}, so the search "
+            f"kept {NO_FLAGS}.")
 
 
 def kept_as_is_reason(model: str, losses: dict[str, float]) -> str:

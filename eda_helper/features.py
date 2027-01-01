@@ -1,11 +1,13 @@
 """Make date and number Predictors from the rote feature catalog, which also lists what a
 free-text Predictor gets (made by `text_features`) and what a paired latitude and longitude
-get (made by `locations`)."""
+get (made by `locations`); and the flags a search offers beside a number, with the search for
+flags that count only together."""
 
 from __future__ import annotations
 
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
+from itertools import chain, combinations, product
 from pathlib import Path
 
 import numpy as np
@@ -18,7 +20,9 @@ from .paths import HOLIDAYS_FOLDER
 from .period_search import days_of, iso_years_and_weeks, weekday_of
 from .read import free_memory_bytes, raw_chunks, rows_per_chunk
 from .refusals import refuse
+from .text import number_text
 from .text_features import BagOfWords
+from .wording import joined_as_list
 
 # The parts of a date offered as Predictors. The hour needs a time.
 DATE_PARTS = ("month", "quarter", "week of year", "weekend", "hour")
@@ -38,6 +42,24 @@ GRID_CELL = "grid cell"
 LOCATION_CLUSTERS = "location clusters"
 # The lower and upper Training quantiles used to clip a number Predictor.
 CLIPPING_QUANTILES = (0.01, 0.99)
+# The kinds of flag a search offers: where a number is zero, where it is above its Training
+# median, and the category of two or three flags that count only together.
+ZERO_FLAG = "zero flag"
+MEDIAN_FLAG = "median flag"
+FLAGS_TOGETHER = "flags together"
+FLAG_KINDS = (ZERO_FLAG, MEDIAN_FLAG, FLAGS_TOGETHER)
+# Flags are looked for in threes among this many yes/no columns: the threes grow with its cube.
+MOST_IN_THREES = 40
+# The largest bound on the chance of a false find at which a set of flags is offered.
+LARGEST_CHANCE = 0.03
+# How many of the clearest sets have their numbers' cuts moved before one is chosen: at their
+# medians, close columns can stand in for each other.
+SETS_CUT_AGAIN = 20
+# Numbers whose correlation is over this are read as near copies: their flags are one.
+CLOSE_NUMBERS = 0.5
+# The fewest Units, and the smallest share of the rows, a flag of a set has on each side.
+FEWEST_UNITS_A_SIDE = 20
+FEWEST_SHARE_A_SIDE = 0.04
 
 _DATES = ("date", "timestamp")
 _NUMBERS = ("numeric", "integer")
@@ -53,6 +75,10 @@ _SPLINE_KNOT_COUNT = 4
 _SPLINE_DEGREE = 3
 # The rows of a bag of words' term columns made at once, for every reader of them.
 TERM_BATCH_ROWS = 50_000
+# The rows, and the sets of flags, whose products are held at once, and the least a sum of
+# squares is read as.
+_ROW_BATCH, _SET_BATCH = 1024, 256
+_TINY = 1e-24
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -476,3 +502,318 @@ def distinct_columns_of(crossed: np.ndarray, kept: list[int],
         if spread > 0 and unexplained >= spread / PRUNE_VIF:
             kept.append(index)
     return kept
+
+# --- Flags beside a number, and flags that count together -------------------------------------
+
+
+def number_flag_of(values: np.ndarray, above: float | None = None) -> np.ndarray:
+    """What a flag of a number column is, for every reader: 1 where a value is over `above`, or
+    where it is zero with no `above`, and 0 elsewhere. A value equal to `above` counts as not
+    above it, and a missing one has no flag (NaN)."""
+    says_so = values == 0 if above is None else values > above
+    return np.where(np.isnan(values), np.nan, says_so)
+
+
+def flag_read_of(values: np.ndarray, above: float | None = None) -> np.ndarray:
+    """`number_flag_of` as a model reads it: 0 where the value is missing, which the mark of
+    its fill tells apart."""
+    return np.nan_to_num(number_flag_of(values, above))
+
+
+def median_cut_of(values: np.ndarray) -> float | None:
+    """Where a number column is cut for its median flag: the median of the `values` present, or
+    None where none is."""
+    present = values[np.isfinite(values)]
+    if not len(present):
+        return None
+    return float(np.median(present))
+
+
+def _side_codes_of(flag: np.ndarray) -> np.ndarray:
+    """Each row's side of a `flag`: 0 for no, 1 for yes and 2 where it is missing."""
+    return np.nan_to_num(flag, nan=2.0).astype(np.int8)
+
+
+def flag_cells_of(columns: Sequence[str], values: Mapping[str, np.ndarray],
+                  cuts: Mapping[str, float]) -> pd.Categorical:
+    """Which side of every flag each row is on, as one category: a level for each way the
+    `columns` can meet, whether or not a row holds it. A column in `cuts` is a number, "above"
+    or "not above" its cut, where a value equal to the cut counts as not above. Any other is
+    yes/no, 1 or 0. Missing is a side of its own."""
+    codes, named = 0, []
+    for column in columns:
+        flag = values[column]
+        sides = ("no", "yes", "missing")
+        if column in cuts:
+            flag = number_flag_of(flag, cuts[column])
+            sides = ("not above", "above", "missing")
+        codes = codes * len(sides) + _side_codes_of(flag)
+        named.append([f"{column} {side}" for side in sides])
+    return pd.Categorical.from_codes(codes, [", ".join(cell) for cell in product(*named)])
+
+
+def flag_text_of(item: Mapping[str, object]) -> str:
+    """What the flag, or the set of flags, that `item` made (`RoteFeature.saved`) says of a row,
+    as sentences for the log and the Report. A cut is rounded here, and exact in the recipe."""
+    (name,), sources = item["names"], list(item["sources"])
+    if item["kind"] == ZERO_FLAG:
+        return f"{name} is 1 where {sources[0]} is zero, and 0 elsewhere."
+    if item["kind"] == MEDIAN_FLAG:
+        cut = number_text(item["parameters"]["threshold"])
+        return (f"{name} is 1 where {sources[0]} is above {cut}, its median on the Training "
+                "rows, and 0 elsewhere. A value equal to the median counts as not above it. "
+                "The Replay script has the median in full.")
+    cuts = item["parameters"]["cuts"]
+    text = (f"{name} is one category, with a level for each way {joined_as_list(sources)} "
+            "meet, a missing value a side of its own.")
+    if cuts:
+        text += (f" Each number is cut in two: {joined_as_list(_cut_texts_of(cuts))}. A value "
+                 "equal to the cut counts as not above it. The Replay script has each cut in "
+                 "full.")
+    return text
+
+
+def _cut_texts_of(cuts: Mapping[str, float]) -> list[str]:
+    return [f"{name} above {number_text(cut)}" for name, cut in cuts.items()]
+
+
+@dataclass(frozen=True, kw_only=True)
+class FlagsTogether:
+    """Two or three `columns` whose flags say more together than any of them alone. `cuts` holds
+    the cut of each number among them, `looks` how many sums were weighed to find them, and
+    `chance` a bound on how likely one as clear is where nothing is there."""
+
+    columns: tuple[str, ...]
+    cuts: dict[str, float]
+    looks: int
+    chance: float
+
+
+def flags_together_of(missed: np.ndarray, numbers: Mapping[str, np.ndarray],
+                      yes_no: Mapping[str, np.ndarray], units: np.ndarray | None = None
+                      ) -> FlagsTogether | None:
+    """The two or three flags that what a model `missed` on each row follows only together, or
+    None. The flags are the `yes_no` columns (1, 0 or missing) and each of the `numbers` above
+    its median: every two are weighed, and every three of the first MOST_IN_THREES yes/no ones.
+
+    A set's flags are multiplied, each less its mean, and the misses that follow the product are
+    summed, for the level and for the slope along each number. A sum over its spread by Unit
+    (`units`, each row its own without them) is its t. Where nothing is there, and the misses
+    are as likely up as down, a t is this far from 0 with a chance of 2 exp(-t²/2) at most, so
+    all that were looked at have `looks` times that. The clearest is taken where that is
+    LARGEST_CHANCE or less and its t is over that of each of its flags alone. The clearest sets
+    then have their numbers' cuts moved to where they say most, and the best of those is given.
+    No draws are needed."""
+    rows = _FlagRows.of(missed, numbers, yes_no, units)
+    if len(rows.names) < 2:
+        return None
+    is_number = np.array([name in numbers for name in rows.names])
+    few = np.flatnonzero(~is_number)[:MOST_IN_THREES]
+    kinds = [np.arange(len(rows.names))[:, None],
+             np.array(list(combinations(range(len(rows.names)), 2)))]
+    if len(few) >= 3:
+        kinds.append(np.array(list(combinations(few, 3))))
+    sums, correlations = rows.clearness_of(kinds)
+    weighed = [_weighed_among(sets, is_number, rows, correlations) for sets in kinds]
+    looks = int(sum(asked.sum() for asked in weighed))
+    alone, *joined = [np.where(asked, found, 0.0)
+                      for asked, found in zip(weighed, sums, strict=True)]
+    sets = list(map(tuple, chain.from_iterable(kind.tolist() for kind in kinds[1:])))
+    clearness = np.concatenate(joined)
+    slopes, tops = clearness.argmax(axis=1), clearness.max(axis=1)
+    clearest = np.argsort(-tops, kind="stable")[:SETS_CUT_AGAIN]
+    top = float(tops[clearest[0]])
+    chance = 2 * looks * float(np.exp(-top ** 2 / 2))
+    if chance > LARGEST_CHANCE or top <= alone[list(sets[clearest[0]])].max():
+        return None
+    recut = [rows.recut_set_of(sets[at], int(slopes[at])) for at in clearest
+             if tops[at] > top / 2]
+    best = max(recut, key=lambda found: found.clearness)
+    return FlagsTogether(columns=best.columns, cuts=best.cuts, looks=looks, chance=chance)
+
+
+def _weighed_among(sets: np.ndarray, is_number: np.ndarray, rows: _FlagRows,
+                   correlations: np.ndarray) -> np.ndarray:
+    """Which slopes (the level first) each of the `sets` of flags is weighed for. Not the level
+    for numbers alone, which a joined column says better; not the slope along a number that the
+    set cuts, or along one close to it by the numbers' `correlations`, which is a bend; and
+    nothing for two numbers close to each other, whose flags are one."""
+    is_close = np.zeros((len(rows.names), 1 + len(rows.numbers)), dtype=bool)
+    slope_of = {name: 1 + at for at, name in enumerate(rows.numbers)}
+    for flag in np.flatnonzero(is_number):
+        slope = slope_of[rows.names[flag]]
+        is_close[flag] = correlations[slope] > CLOSE_NUMBERS
+        is_close[flag, [0, slope]] = False, True
+    asked = ~is_close[sets].any(axis=1)
+    asked[:, 0] = ~is_number[sets].all(axis=1)
+    for first, second in combinations(range(sets.shape[1]), 2):
+        ones, others = sets[:, first], sets[:, second]
+        slopes = np.array([slope_of.get(name, 0) for name in rows.names])[others]
+        asked[is_close[ones, slopes]] = False
+    return asked
+
+
+@dataclass(frozen=True, kw_only=True)
+class _RecutSet:
+    """A set of flags once the `cuts` of its numbers are moved, and its t there, `clearness`."""
+
+    columns: tuple[str, ...]
+    cuts: dict[str, float]
+    clearness: float
+
+
+@dataclass(frozen=True, kw_only=True)
+class _FlagRows:
+    """The rows `flags_together_of` reads. `names` are the flags with enough rows on each side,
+    `sides` each one's side by row (0, 1, or 2 where missing) and `scaled` what each side counts
+    as, less the flag's mean and over its spread, 0 where missing. `cuts` are the numbers'
+    medians, `spans` each number's mean and spread, `codes` each row's Unit, `order` the
+    rows Unit by Unit, `unit_sizes` the rows in the Unit of each of those, and `fewest`
+    the fewest rows a flag has on a side."""
+
+    missed: np.ndarray
+    numbers: Mapping[str, np.ndarray]
+    names: list[str]
+    sides: np.ndarray
+    scaled: np.ndarray
+    cuts: dict[str, float]
+    spans: dict[str, tuple[float, float]]
+    codes: np.ndarray
+    order: np.ndarray
+    unit_sizes: np.ndarray
+    fewest: float
+
+    @classmethod
+    def of(cls, missed: np.ndarray, numbers: Mapping[str, np.ndarray],
+           yes_no: Mapping[str, np.ndarray], units: np.ndarray | None) -> _FlagRows:
+        """The rows of these columns, as `flags_together_of` is given them."""
+        count = len(missed)
+        codes = np.arange(count)
+        if units is not None:
+            codes = np.unique(units, return_inverse=True)[1]
+        order = np.argsort(codes, kind="stable")
+        sizes = np.bincount(codes)
+        fewest = max(FEWEST_UNITS_A_SIDE * count / max(len(sizes), 1),
+                     FEWEST_SHARE_A_SIDE * count)
+        cuts, spans, names, sides, scaled = {}, {}, [], [], []
+        for name, values in chain(yes_no.items(), numbers.items()):
+            flag = values
+            if name in numbers:
+                cut = median_cut_of(values)
+                if cut is None:
+                    spans[name] = 0.0, 0.0
+                    continue
+                cuts[name] = cut
+                present = values[np.isfinite(values)]
+                spans[name] = float(present.mean()), float(present.std())
+                flag = number_flag_of(values, cuts[name])
+            yes, no = int((flag == 1).sum()), int((flag == 0).sum())
+            if min(yes, no) >= max(fewest, 1):
+                names.append(name)
+                sides.append(_side_codes_of(flag))
+                scaled.append(_scaled_sides_of(yes / (yes + no)))
+        return cls(missed=missed, numbers=numbers, names=names, cuts=cuts, spans=spans,
+                   sides=np.array(sides), scaled=np.array(scaled), codes=codes, order=order,
+                   unit_sizes=sizes[codes[order]], fewest=fewest)
+
+    def slopes_at(self, rows: np.ndarray) -> np.ndarray:
+        """The level's 1 and each number's slope, at `rows`."""
+        return np.column_stack([np.ones(len(rows)), *(
+            self._slope_of(name, values[rows]) for name, values in self.numbers.items())])
+
+    def _slope_of(self, name: str, values: np.ndarray) -> np.ndarray:
+        """The number `name`'s `values`, less its mean and over its spread, 0 where missing."""
+        mean, spread = self.spans[name]
+        if spread == 0:
+            return np.zeros(len(values))
+        return np.nan_to_num((values - mean) / spread, nan=0.0, posinf=0.0, neginf=0.0)
+
+    def clearness_of(self, kinds: list[np.ndarray]) -> tuple[list[np.ndarray], np.ndarray]:
+        """The size of t of each set of flags in each of `kinds`, a row each, for each slope, a
+        column each; and the size of the slopes' correlations. Whole Units are read a batch at
+        a time, so memory doesn't grow with the rows. It grows by two numbers for each set and
+        slope; the work, by the rows times the sets times the slopes."""
+        width = 1 + len(self.numbers)
+        totals = [np.zeros((len(sets), width)) for sets in kinds]
+        squares = [np.zeros((len(sets), width)) for sets in kinds]
+        crossed = np.zeros((width, width))
+        for rows, rows_a_unit in self._batches():
+            slopes = self.slopes_at(rows)
+            crossed += slopes.T @ slopes
+            follows = slopes * self.missed[rows, None]
+            flags = np.array([scaled[sides[rows]] for scaled, sides
+                              in zip(self.scaled, self.sides, strict=True)])
+            for sets, total, square in zip(kinds, totals, squares, strict=True):
+                for at in range(0, len(sets), _SET_BATCH):
+                    batch = slice(at, at + _SET_BATCH)
+                    multiplied = flags[sets[batch, 0]]
+                    for flag in sets[batch, 1:].T:
+                        multiplied *= flags[flag]
+                    total[batch] += multiplied @ follows
+                    if rows_a_unit == 1:
+                        square[batch] += multiplied ** 2 @ follows ** 2
+                        continue
+                    # Each Unit's own sums: Units, by sets, by slopes.
+                    by_unit = (multiplied.reshape(len(multiplied), -1, rows_a_unit)
+                               .swapaxes(0, 1)
+                               @ follows.reshape(-1, rows_a_unit, width))
+                    square[batch] += np.einsum("usj,usj->sj", by_unit, by_unit)
+        sizes = np.sqrt(np.maximum(np.diag(crossed), _TINY))
+        clearness = [np.abs(total) / np.sqrt(np.maximum(square, _TINY))
+                     for total, square in zip(totals, squares, strict=True)]
+        return clearness, np.abs(crossed / np.outer(sizes, sizes))
+
+    def _batches(self) -> Iterator[tuple[np.ndarray, int]]:
+        """The rows, some whole Units of one size at a time, Unit by Unit, with that size."""
+        for size in np.unique(self.unit_sizes):
+            of_size = self.order[self.unit_sizes == size]
+            step = max(_ROW_BATCH // size, 1) * size
+            for at in range(0, len(of_size), step):
+                yield of_size[at:at + step], int(size)
+
+    def recut_set_of(self, flags: tuple[int, ...], slope: int) -> _RecutSet:
+        """The set `flags` with each number among them cut where the misses along the `slope`
+        differ most, its other flags as they are, twice over."""
+        follows = self.missed
+        if slope:
+            along = list(self.numbers)[slope - 1]
+            follows = follows * self._slope_of(along, self.numbers[along])
+        scaled = {flag: self.scaled[flag][self.sides[flag]] for flag in flags}
+        cuts = {self.names[flag]: self.cuts[self.names[flag]] for flag in flags
+                if self.names[flag] in self.cuts}
+        for flag in [flag for flag in flags if self.names[flag] in cuts] * 2:
+            name = self.names[flag]
+            others = [scaled[other] for other in flags if other != flag]
+            misses = follows * np.prod(others, axis=0)
+            cuts[name] = _clearest_cut_of(self.numbers[name], misses, self.fewest, cuts[name])
+            side = number_flag_of(self.numbers[name], cuts[name])
+            share = float(np.nanmean(side))
+            scaled[flag] = _scaled_sides_of(share)[_side_codes_of(side)]
+        by_unit = np.bincount(self.codes, follows * np.prod(list(scaled.values()), axis=0))
+        clearness = float(abs(by_unit.sum()) / np.sqrt(max((by_unit ** 2).sum(), _TINY)))
+        return _RecutSet(columns=tuple(self.names[flag] for flag in flags), cuts=cuts,
+                         clearness=clearness)
+
+
+def _scaled_sides_of(share: float) -> np.ndarray:
+    """What a flag that says yes for `share` of its rows counts as where it says no, says yes
+    and is missing: less its mean, over its spread."""
+    return np.array([-share, 1 - share, 0.0]) / np.sqrt(share * (1 - share))
+
+
+def _clearest_cut_of(values: np.ndarray, misses: np.ndarray, fewest: float, cut: float
+                     ) -> float:
+    """The value of a number column over which the rows' `misses` differ most from the rest's,
+    for its spread, with at least `fewest` rows on each side; `cut` where there is
+    none."""
+    order = np.argsort(values, kind="stable")[:int(np.isfinite(values).sum())]
+    ordered = values[order]
+    ends = np.flatnonzero(np.diff(ordered) > 0)
+    ends = ends[(ends + 1 >= fewest) & (len(ordered) - ends - 1 >= fewest)]
+    squares = np.cumsum(misses[order] ** 2)
+    if not len(ends) or squares[-1] <= 0:
+        return cut
+    totals, shares = np.cumsum(misses[order]), squares[ends] / squares[-1]
+    spreads = np.sqrt(np.maximum(shares * (1 - shares), _TINY))
+    differs = np.abs(totals[ends] - shares * totals[-1]) / spreads
+    return float(ordered[ends[differs.argmax()]])

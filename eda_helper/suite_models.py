@@ -148,8 +148,8 @@ from .streamed_fits import (COLLINEAR_SHARE, StreamedFit, glm_fit,
                             independent_generated_terms, ols_fit)
 from .survival import (COX_TIES, Durations, calibration_of, concordance_of, kaplan_meier_of,
                        reference_shares_of)
-from .suite_transforms import (PowerLambda, residual_box_cox_lambda, smeared_means,
-                               straightened_values_of)
+from .suite_transforms import (PowerLambda, is_yes_no_column, residual_box_cox_lambda,
+                               smeared_means, straightened_values_of)
 from .text import number_text, percent_text
 from .wording import count_of, joined_as_list, noun_of_list
 
@@ -918,7 +918,7 @@ def _pooled_predictors_of(columns: Mapping[str, pd.Series], names: list[str],
         observed = codes[training & (codes >= 0)]
         counts = np.bincount(observed, minlength=len(level_names))
         order = np.arange(len(level_names))
-        if keep_missing and not (series.cat.ordered or series.cat.categories.dtype.kind == "b"):
+        if keep_missing and not (series.cat.ordered or is_yes_no_column(series)):
             order = pd.unique(observed)
         kept = _kept_codes_of(counts, level_names, name in unpooled, order,
                               keep_missing=keep_missing)

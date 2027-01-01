@@ -40,8 +40,8 @@ from .steps_explore_model_sizes import _smallest_lists_tables
 from .steps_explore_search_gate import _target_gate_artifact, _target_gate_of
 from .steps_explore_search_lists import _search_rows_of
 from .steps_explore_search_moves import (
-    GRID_STEP, ClassBalance, Interactions, MissingValues, PredictorLists, Preparation,
-    RoteFeatures, ZeroFlags,
+    GRID_STEP, ClassBalance, FlagsTogether, Interactions, MedianFlags, MissingValues,
+    PredictorLists, Preparation, RoteFeatures, ZeroFlags,
 )
 from .steps_explore_search_neighbours import _add_neighbour_refusals
 from .steps_explore_search_path import _search_path_artifacts
@@ -55,10 +55,10 @@ from .suite_models import (
 
 # The moves the search tries, in order. A new one is a class of `moves.Move` and its place here:
 # the search, its Report, the Run log and Replay read this when they run. This order is the one
-# in which columns are made: the columns as they are, a flag where one is zero, what is made of
+# in which columns are made: the columns as they are, the flags beside them, what is made of
 # several, then a column's own curve. Each model that scales does so last, inside its fit.
-MOVES = (MissingValues(), RoteFeatures(), ZeroFlags(), Interactions(), PredictorLists(),
-         ClassBalance(), Preparation())
+MOVES = (MissingValues(), RoteFeatures(), ZeroFlags(), MedianFlags(), FlagsTogether(),
+         Interactions(), PredictorLists(), ClassBalance(), Preparation())
 # The rows of the plain fit the search leaves as they are.
 NOT_SEARCHED = (BASELINE_ROW, *NOT_COMPARED_ROWS, bayesian_network.MODEL)
 PRUNING_STEP = "collinearity_and_pruning"

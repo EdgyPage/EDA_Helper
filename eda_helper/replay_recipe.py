@@ -38,9 +38,9 @@ from .augmentation import OVERSAMPLING
 from .branch import number_of_branch
 from .cache import COORDINATE_LIMITS
 from .clean_dataset import PARTS
-from .features import (BAG_OF_WORDS, DATE_PARTS, DISTANCE_BETWEEN, GRID_CELL,
-                       LOCATION_CLUSTERS, NEAREST_SITE, SITES_WITHIN, TEXT_PARTS, TEXT_TYPE,
-                       TFIDF)
+from .features import (BAG_OF_WORDS, DATE_PARTS, DISTANCE_BETWEEN, FLAGS_TOGETHER, GRID_CELL,
+                       LOCATION_CLUSTERS, MEDIAN_FLAG, NEAREST_SITE, SITES_WITHIN, TEXT_PARTS,
+                       TEXT_TYPE, TFIDF, ZERO_FLAG)
 from .missing_data import MISSING_LEVEL_FILL
 from .page import escaped_text
 from .paths import CLEANING_FOLDER, PACKET_FOLDER
@@ -65,7 +65,6 @@ from .run_log.log import (columns_matched_by, linked_columns_matched_by, names_b
 from .steps_explore import MODELS_PROFILE, PROFILE
 from .steps_prepare import WAS_MISSING
 from .suite_models import BAYESIAN_NETWORK_ROW, EXPLANATORY_ROWS, KERNEL_SVM, NUMBER_TYPES
-from .suite_transforms import ZERO_FLAG
 from .wording import joined_as_list
 
 # In the Data packet: the folder of the recipes and their scripts, and the file that says how
@@ -145,6 +144,9 @@ _FEATURE_STEPS: dict[str, _MadeStep] = {
                                       settings={"level": "threshold"}),
     "missing indicator": _MadeStep(function="add_missing_mark"),
     ZERO_FLAG: _MadeStep(function="add_zero_flag"),
+    MEDIAN_FLAG: _MadeStep(function="add_flag_above", settings={"cut": "threshold"}),
+    FLAGS_TOGETHER: _MadeStep(function="add_flags_together", sources="sources",
+                              settings={"cuts": "cuts"}),
     "clipping": _MadeStep(function="add_clipped"),
     "quantile bins": _MadeStep(function="add_quantile_bins", settings={"bins": "bins"}),
     "splines": _MadeStep(function="add_splines", names="names"),
@@ -1066,7 +1068,7 @@ def _power_seed_of(model: ReplayedModel) -> dict[str, object]:
 
 def _row_steps_of(model: ReplayedModel) -> list[dict[str, object]]:
     """The steps that make the rows `model` is fitted on from its columns. The ranges the run
-    cut, and the interactions its search tried, keep every level."""
+    cut, and the interactions and sets of flags its search tried, keep every level."""
     unit, predictors = model.target_read["unit_key"], model.predictors()
     if model.follow_up:
         return [_step("follow_units", time_to_event=model.follow_up, unit=unit,
@@ -1075,15 +1077,18 @@ def _row_steps_of(model: ReplayedModel) -> list[dict[str, object]]:
     has_made = not model.is_network and model.fitted["run_made_predictors"]
     tested = []
     if not model.is_network:
-        tested = [name for name in predictors if name in model.interactions
-                  and model.interactions[name]["tried_by_the_search"]]
+        made = model.features_read()
+        tested = [name for name in predictors
+                  if (name in model.interactions
+                      and model.interactions[name]["tried_by_the_search"])
+                  or (name in made and made[name]["kind"] == FLAGS_TOGETHER)]
     steps = [_step("prepare_rows", target=model.target,
                    target_type=model.target_read["target_type"], unit=unit,
                    predictors=predictors, unpooled=_bins_among(model, predictors),
                    features=has_made, **({"tested": tested} if tested else {}))]
     if tested:
-        steps[0]["note"] = ("`tested` are the interactions the search tried and this model "
-                            "reads, which keep every level.")
+        steps[0]["note"] = ("`tested` are the interactions and sets of flags the search tried "
+                            "and this model reads, which keep every level.")
     # A run log of an earlier version names no column straightened, as none was.
     straightened = model.fitted.get("straightened")
     if straightened:

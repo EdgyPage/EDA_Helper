@@ -127,7 +127,10 @@ newline, so the Dashboard computes the same hash from the same content.
   scales by its mean and spread, or, for the models named there, `"straightened"`, each
   skewed one put through a power first. The stage `zero_flags` is `"off"`, or `"on"` for a flag
   that says where it is zero, beside each number column with at least 20 zeros and 20 other
-  values in the Training part. A
+  values in the Training part. `median_flags` takes the same two choices, `"on"` for a flag
+  that says where a number is above its Training median, beside each number column with at
+  least 20 Training rows above it and 20 others. `flags_together` takes them too, `"on"` for
+  one category of two or three flags that count only together. A
   `budget` like "90 minutes" sets an allowance that the search spends on work. The amount
   sets no clock deadline. Use null for the default. `fit_weights` is null for
   a fit without the Split's weights, or "stratum" to give each group defined by the Split

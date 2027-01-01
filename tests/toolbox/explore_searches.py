@@ -28,7 +28,7 @@ from eda_helper import (steps_explore_confirmation, steps_explore_dataset, steps
 from eda_helper.artifacts import artifact_id_of, artifact_of
 from eda_helper.clean_dataset import PARTS
 from eda_helper.model_cards import card_id_of
-from eda_helper.moves import OfferedMove, Record
+from eda_helper.moves import MEDIAN_FLAGS_STAGE, OfferedMove, Record
 from eda_helper.records import SearchStageResult, StepInputs, StepResult
 from eda_helper.run import Run
 from eda_helper.workflows import Step, Workflow
@@ -56,6 +56,19 @@ def patch_where_read(monkeypatch: pytest.MonkeyPatch, name: str, planted: object
     for module in SEARCH_MODULES:
         if hasattr(module, name):
             monkeypatch.setattr(module, name, planted)
+
+
+def leave_out_median_flags(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Search with no flag above a number's median, which nearly every Study is offered, for a
+    test that counts another stage's fits or compares another stage's options."""
+    monkeypatch.setattr(steps_explore_search, "MOVES", tuple(
+        move for move in steps_explore_search.MOVES if move.name != MEDIAN_FLAGS_STAGE))
+
+
+@pytest.fixture
+def without_median_flags(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`leave_out_median_flags` for one whole test."""
+    leave_out_median_flags(monkeypatch)
 
 
 # The small budget the search's tests spend where they don't read the budget: 6 fits a model.

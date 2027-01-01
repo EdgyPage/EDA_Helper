@@ -68,7 +68,7 @@ from .refusals import Refused, refuse
 from .run_file import SETTINGS
 from .run_summary import software_versions
 from .reduction import NeighbourSpace
-from .moves import CLASS_BALANCE_STAGE
+from .moves import CLASS_BALANCE_STAGE, flags_made_by
 from .search import reads_reduced
 from .split import unit_codes_for
 from .suite_models import (BAYESIAN_NETWORK_ROW, KERNEL_COLUMN_FLOOR, KERNEL_SVM,
@@ -77,7 +77,7 @@ from .suite_models import (BAYESIAN_NETWORK_ROW, KERNEL_COLUMN_FLOOR, KERNEL_SVM
                            log_ols_smearing_of, model_name_of, model_row, model_rows_of,
                            placeholder_zeros_of, predictions_of, settings_of,
                            straightened_rows_of, target_numbers_of, tree_rules_of)
-from .suite_transforms import numbers_of, power_text_of, zero_flag_of
+from .suite_transforms import numbers_of, power_text_of
 from .text import number_text
 from .wording import count_of, joined_as_list
 from .understanding import Importances, permutation_importances_of
@@ -216,7 +216,7 @@ def design_record_of(profile: dict[str, object], setup: dict[str, object],
     profile of the Target and the models step's `setup`: the Target's type, its Unit key and
     the Split's, each category's top levels, the weight column `weights` (or None), the
     Predictor lists, the Run file's settings and fills, each rote feature and interaction
-    with its recipe, and the searched candidates' interactions, zero flags and lists."""
+    with its recipe, and the searched candidates' interactions, flags and lists."""
     search = setup.get("search", {})
     searched = bool(search.get("candidates"))
     return {"target_type": profile["target_type"], "unit_key": profile["unit_key"],
@@ -226,7 +226,7 @@ def design_record_of(profile: dict[str, object], setup: dict[str, object],
             "features": setup["features"], "interactions": setup.get("interactions", []),
             "interaction_names": setup.get("interaction_names", []),
             "search_interactions": search["interactions"] if searched else [],
-            "zero_flags": search.get("zero_flags", []) if searched else [],
+            "flags": flags_made_by(search) if searched else [],
             "lists": search["lists"] if searched else {}}
 
 
@@ -409,7 +409,7 @@ def _fitted_with_json(fit: FittedModel, rows: ModelRows,
     model's."""
     design = fitted_with.design
     reads = set(fit.predictors)
-    made = [item for item in [*design["features"], *design.get("zero_flags", [])]
+    made = [item for item in [*design["features"], *design.get("flags", [])]
             if reads.intersection(item["names"])]
     loadings = {item["sources"][0]: item["parameters"]["loadings"] for item in made
                 if item["kind"] == features.TFIDF and "loadings" in item["parameters"]}
@@ -762,7 +762,7 @@ def design_of(card: dict[str, object], columns: dict[str, pd.Series]) -> ModelRo
                f"could not be fitted again. {' '.join(added.refusals)} Check that the Clean "
                f"dataset the Model card names, {card['dataset']}, is as the run left it.")
     # A card from before 0.7 has no flags.
-    flagged = with_zero_flags(added.rows, columns, design.get("zero_flags", []))
+    flagged = with_flags(added.rows, columns, design.get("flags", []))
     return replace(flagged, predictor_sets={**rows.predictor_sets, **design["lists"]})
 
 
@@ -941,16 +941,25 @@ def with_interaction_columns(rows: ModelRows, columns: dict[str, pd.Series],
         items=kept, made=made, refusals=refusals)
 
 
-def with_zero_flags(rows: ModelRows, columns: dict[str, pd.Series],
-                    flags: list[dict[str, object]]) -> ModelRows:
-    """`rows` with each of the zero flags `flags` (`RoteFeature.saved`) added as a generated
-    Predictor: made from `columns`, where a missing value is still missing, so a row whose value
-    was filled is never said to be zero."""
-    made = {}
+def with_flags(rows: ModelRows, columns: dict[str, pd.Series],
+               flags: list[dict[str, object]]) -> ModelRows:
+    """`rows` with each of the search's `flags` (`moves.flags_made_by`) added as a generated
+    Predictor, made from `columns`, where a missing value is still missing: so a row whose value
+    was filled is never said to be zero or above a cut. A set of flags is a category that keeps
+    every level a Training row holds."""
+    made, levels = {}, {}
     for item in flags:
-        (source,), (name,) = item["sources"], item["names"]
-        made[name] = zero_flag_of(numbers_of(columns[source]))
-    return replace(rows, predictors=rows.predictors | made,
+        (name,), sources, fitted = item["names"], item["sources"], item["parameters"]
+        values = {source: numbers_of(columns[source]) for source in sources}
+        if item["kind"] != features.FLAGS_TOGETHER:
+            made[name] = features.flag_read_of(values[sources[0]], fitted.get("threshold"))
+            continue
+        cells = pd.Series(features.flag_cells_of(sources, values, fitted["cuts"]))
+        codes, its_levels, _ = _pooled_predictors_of(
+            {name: cells}, [name], rows.part == TRAINING, frozenset({name}), keep_missing=True)
+        made |= codes
+        levels |= its_levels
+    return replace(rows, predictors=rows.predictors | made, levels=rows.levels | levels,
                    generated=rows.generated.union(made))
 
 

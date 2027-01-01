@@ -27,8 +27,8 @@ from eda_helper.records import ArtifactData, StepInputs
 from test_segments import LONE_WINNER, number_candidates
 from explore_walks import Written, written_example
 from explore_searches import (PATH_TABLE, RUNGS_TABLE, SEARCH_PROFILE, STAGES_TABLE, board_in,
-                              mixed_study, path_item, planted_screens, recorded_search,
-                              searched, with_test_grid, yes_no_list_study)
+                              leave_out_median_flags, mixed_study, path_item, planted_screens,
+                              recorded_search, searched, with_test_grid, yes_no_list_study)
 from test_steps_explore_search import (RULED_OUT, PREDICTOR_RECORD, class_study, gate_study,
                                        near_copies_study, product_study, record_of)
 from test_steps_explore_search_lists import rote_list_study
@@ -374,6 +374,7 @@ def test_the_best_of_several_isn_t_said_where_every_model_kept_every_predictor()
 
 def test_the_path_shows_knn_s_own_lists_in_a_table_with_its_reason_under_it(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    leave_out_median_flags(monkeypatch)
     planted_screens(monkeypatch, {})
     recorded = recorded_search(monkeypatch)
     part = searched_path_of(mixed_study(tmp_path))

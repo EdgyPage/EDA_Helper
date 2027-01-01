@@ -7,13 +7,12 @@ Source checked: yes
 
 ## What it is
 
-The guided search compares ways to fit a model. It works through missing-value fills,
-Predictors made by standard transformations such as the month from a date, a flag where a number
-is zero, interactions,
-the list of Predictors, class balance and each model's preparation in that order. Each stage
-starts with the columns and choices from the stages before it. The last stage compares models and
-their settings.
-It uses successive halving, which fits promising candidates again on larger Training samples.
+The guided search compares ways to fit a model. It works through missing-value fills, Predictors made
+by standard transformations such as the month from a date, a flag where a number is zero or above its
+median, a category made of a few flags, interactions, the list of Predictors, class balance and each
+model's preparation in that order. Each stage starts with the columns and choices from the stages
+before it. The last stage compares models and their settings. It uses successive halving, which fits
+promising candidates again on larger Training samples.
 
 ## When the Toolbox runs or proposes it
 
@@ -113,8 +112,8 @@ Two stand-ins compare how to prepare the columns before the last stage fits the 
 consideration: one for tree models and one for the rest. For tree models, it is histogram gradient
 boosting with 100 trees of maximum depth 6. For the others, it is the explanatory model for the
 Target type, such as OLS for a number Target or Poisson for a count. Both use the same sample of up
-to 50,000 Training rows and all Validation rows. To try the flags that say where a number is zero,
-they read every Training row instead. Each stand-in picks options for its own group of models. Two
+to 50,000 Training rows and all Validation rows. To try the flags beside the columns, they read every
+Training row instead. Each stand-in picks options for its own group of models. Two
 choices are the exceptions. Each Family, such as the linear models or the forests, chooses its
 Predictor list from its own models' fits, and each model that has a preparation to choose picks it
 by its own fits (see the next section).
@@ -122,7 +121,7 @@ by its own fits (see the next section).
 ## Its effect size, and how to read it
 
 A scored option has a Validation loss and an interval for that loss. A smaller loss
-means better predictions by the measure used for the Target. The zero flags, the Predictor list and
+means better predictions by the measure used for the Target. The flags, the Predictor list and
 the preparation need more: another option replaces today's only where a paired interval shows it
 better. In every other stage, the smaller estimate wins even when the intervals overlap. For
 example, if the tree stand-in has losses of 0.82 with the median fill and 0.91 with
@@ -136,6 +135,32 @@ that has at least 20 zeros and 20 other values in Training: `orders_is_zero` is 
 zero, and 0 elsewhere, also where `orders` is missing. The number itself stays. No flag is made for a
 column of two values, or where the dataset holds the same flag already. `off`, the numbers alone,
 stays unless a paired interval shows `on` better.
+
+The median flags stage, `median_flags`, asks the same of the middle of a number: does the Target step
+up or down there, which a straight line misses? `on` adds a flag beside each number column that has at
+least 20 Training rows above its median and 20 others, such as `orders_above_median`, which is 1 where
+`orders` is above its median on the Training rows and 0 elsewhere. A value equal to the median counts
+as not above it. Every later row, new ones too, is compared with that same Training median. Where
+`orders` is missing the flag is 0, and `orders_was_missing`, the mark of a filled value, tells such a
+row from one that isn't above the median. As at zero, no flag is made that the dataset holds already.
+The number stays beside its flag, since a flag alone throws away how far above the median a value is:
+in a test where the Target rose in a straight line, a median flag alone caught 74% of what the number
+itself did.
+
+The flags together stage, `flags_together`, looks for two or three flags that count only together. For
+example, a rush order and a gift order may each cost the usual amount, and an order that is both may
+cost much more. The flags are the yes/no columns and each number above its median. On every Training
+row, the search takes the residuals: what is left of the Target once what each Predictor says of it
+alone is taken out. It asks which pairs of flags, and which threes of the first 40 yes/no columns,
+those residuals follow. It weighs hundreds or thousands of sets, so one can look clear by luck. A set
+is offered only where the chance of one as clear, with nothing there, is at most 3% after allowing for
+every set it weighed. `on` then adds one category with a level for each way the flags meet. Here,
+unlike in a median flag, a missing value is a side of its own. A number in the set is weighed cut at
+its median, and the cut is then moved to where the set says most. A value equal to the cut counts as
+not above it. The columns themselves stay, so where a model has a formula, add a row's coefficient for
+the category to those of its columns, and read none of them alone. `off` stays unless a paired interval
+shows `on` better. It looks only where the Target is a number or yes/no, and doesn't look for more than
+three flags, or for threes with a number among them.
 
 The predictors stage chooses the list of Predictors, and asks for more evidence. It
 tries these lists, each under the name the Report uses:

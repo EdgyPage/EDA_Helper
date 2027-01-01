@@ -46,14 +46,15 @@ from explore_searches import (FAMILY_STAGE, PATH_TABLE, RUNGS_TABLE, Recorded, S
                               SEARCH_PROFILE, SMALL_BUDGET, STAGES_TABLE, StoppedSearch,
                               board_in, card_json_of, clear_list_study, curved_target,
                               family_stage_of, family_study, few_directions_rows, gate_record,
-                              mixed_study, neighbour_study, neighbourhood_study,
-                              patch_where_read, path_item, path_text, plain_rows,
-                              planted_screens, predictor_list_study, predictors_stage_of,
-                              rare_class_inputs, recorded_search, searched, searching_run,
-                              stage_fits_counted, through_confirmation, trials_of,
-                              ungated_interaction_study, with_pruning_accepted, with_test_grid,
-                              yes_no_list_study)
-from explore_searches import screens_keep_nothing, without_screens  # noqa: F401 (fixtures)
+                              leave_out_median_flags, mixed_study, neighbour_study,
+                              neighbourhood_study, patch_where_read, path_item, path_text,
+                              plain_rows, planted_screens, predictor_list_study,
+                              predictors_stage_of, rare_class_inputs, recorded_search,
+                              searched, searching_run, stage_fits_counted,
+                              through_confirmation, trials_of, ungated_interaction_study,
+                              with_pruning_accepted, with_test_grid, yes_no_list_study)
+from explore_searches import (  # noqa: F401 (fixtures)
+    screens_keep_nothing, without_median_flags, without_screens)
 
 
 # --- Model cards: every stage's choice, and the exact refit from a card -----------------------
@@ -166,7 +167,7 @@ def test_a_search_whose_best_list_is_every_predictor_says_nothing_new(tmp_path: 
     assert "comparisons" not in path_item(result, SEARCH_PROFILE)
 
 
-@pytest.mark.usefixtures("screens_keep_nothing")
+@pytest.mark.usefixtures("screens_keep_nothing", "without_median_flags")
 def test_the_paired_comparison_makes_no_fit_of_its_own(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     fitted_on_list = steps_explore_search_fits.fitted_on_list
@@ -194,7 +195,7 @@ def test_the_paired_comparison_makes_no_fit_of_its_own(
         (search.TREE_STAND_IN, False), (search.TREE_STAND_IN, True), ("ols", False)]
 
 
-@pytest.mark.usefixtures("screens_keep_nothing")
+@pytest.mark.usefixtures("screens_keep_nothing", "without_median_flags")
 def test_the_search_holds_at_most_two_fits_a_stand_in_to_compare_and_none_in_halving(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     keep_to_compare = steps_explore_search_fits._keep_to_compare
@@ -230,6 +231,7 @@ def unstopped_search(tmp_path_factory: pytest.TempPathFactory) -> tuple[SearchSt
     predictors stage, and how many stage fits it made. Each stop is compared with this one."""
     with pytest.MonkeyPatch.context() as patch:
         planted_screens(patch, {})
+        leave_out_median_flags(patch)
         recorded = recorded_search(patch)
         run, _ = searching_run(tmp_path_factory.mktemp("unstopped") / "study", patch,
                                clear_list_study)
@@ -238,7 +240,7 @@ def unstopped_search(tmp_path_factory: pytest.TempPathFactory) -> tuple[SearchSt
     return predictors_stage_of(recorded), whole.made
 
 
-@pytest.mark.usefixtures("screens_keep_nothing")
+@pytest.mark.usefixtures("screens_keep_nothing", "without_median_flags")
 @pytest.mark.parametrize("stop_after", [1, 2, 3])
 def test_a_search_stopped_within_the_predictors_stage_resumes_to_the_same_comparison(
         unstopped_search: tuple[SearchStageResult, int], tmp_path: Path,
@@ -408,7 +410,7 @@ def test_the_leaderboard_names_the_family_s_list_column_only_where_it_has_one(
     assert "linear, the full list (decided by ols on the full list)" in text
 
 
-@pytest.mark.usefixtures("screens_keep_nothing")
+@pytest.mark.usefixtures("screens_keep_nothing", "without_median_flags")
 def test_a_family_s_choice_makes_no_fit_of_its_own(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     fitted_on_list = steps_explore_search_fits.fitted_on_list
@@ -589,6 +591,7 @@ def test_a_screen_s_list_shown_better_is_chosen_and_confirmed_without_running_it
     assert {entry["name"] for entry in card["predictors"]} == set(screen.pruned)
 
 
+@pytest.mark.usefixtures("without_median_flags")
 def test_identical_lists_are_one_option_fitted_once_that_carries_every_name(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     inputs = with_test_grid(yes_no_list_study(tmp_path))
@@ -635,6 +638,7 @@ def test_no_screen_runs_without_a_search(
     assert given == []
 
 
+@pytest.mark.usefixtures("without_median_flags")
 def test_a_changed_screen_s_list_is_fitted_not_read_back(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     def stopped(*_: object, **__: object) -> None:
@@ -688,6 +692,7 @@ def rote_list_study(folder: Path) -> StepInputs:
     return inputs
 
 
+@pytest.mark.usefixtures("without_median_flags")
 def test_each_stand_in_fits_once_the_lists_its_rote_features_choice_makes_alike(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     planted_screens(monkeypatch, {"mutual_information": ["vendor_frequency"],
@@ -743,8 +748,9 @@ def seven_lists_study(folder: Path) -> StepInputs:
 
 
 @pytest.mark.parametrize(("only", "stage_fits"), [
-    # Seven lists by two stand-ins; then kNN's own comparison of them and its reduced list.
-    (["ols"], 14), (["ols", "knn"], 14 + 8)])
+    # The median's flags off and on, then seven lists, by two stand-ins; then kNN's own
+    # comparison of the lists and its reduced list.
+    (["ols"], 4 + 14), (["ols", "knn"], 4 + 14 + 8)])
 def test_the_run_plan_counts_the_stage_fits_a_small_search_makes(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch, only: list[str], stage_fits: int
         ) -> None:
@@ -754,9 +760,9 @@ def test_the_run_plan_counts_the_stage_fits_a_small_search_makes(
     planned = artifact_of(plan_of(tmp_path, inputs.run_file), run_plan.SEARCH_PLAN_ID).data
     with stage_fits_counted() as counted:
         searched(inputs)
-    assert counted.made == stage_fits, "every list different, and no other stage"
+    assert counted.made == stage_fits, "every list different, and one stage more"
     fits = planned.set_index("stage")["fits"]
-    assert fits["predictors"] == 14
+    assert (fits["median_flags"], fits["predictors"]) == (4, 14)
     assert fits.drop("models").sum() == counted.made
 
 
@@ -999,7 +1005,7 @@ def test_the_stages_table_counts_the_components_of_the_reduced_fit_already_made(
     assert 2 <= count <= 4, "three planted dimensions"
 
 
-@pytest.mark.usefixtures("without_screens")
+@pytest.mark.usefixtures("without_screens", "without_median_flags")
 def test_knn_reads_the_reduced_space_where_validation_shows_it_better(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     recorded = recorded_search(monkeypatch)
@@ -1021,7 +1027,7 @@ def test_knn_reads_the_reduced_space_where_validation_shows_it_better(
     assert "stand-in" not in choice, "kNN's list was compared with kNN itself"
 
 
-@pytest.mark.usefixtures("without_screens")
+@pytest.mark.usefixtures("without_screens", "without_median_flags")
 def test_the_reduced_space_is_fitted_on_training_and_reused_for_every_later_row(
         tmp_path: Path) -> None:
     result = searched(mixed_study(tmp_path))
@@ -1105,7 +1111,7 @@ def test_a_design_past_the_fit_memory_limit_leaves_knn_its_full_list(
     assert "fit memory limit" in path_text(result)
 
 
-@pytest.mark.usefixtures("without_screens")
+@pytest.mark.usefixtures("without_screens", "without_median_flags")
 def test_confirmation_opens_on_the_knn_fit_the_reduced_space_won(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     scored = {}
@@ -1129,7 +1135,7 @@ def test_confirmation_opens_on_the_knn_fit_the_reduced_space_won(
                                rtol=1e-9, atol=1e-9)
 
 
-@pytest.mark.usefixtures("without_screens")
+@pytest.mark.usefixtures("without_screens", "without_median_flags")
 def test_a_search_stopped_after_knn_s_comparison_resumes_to_the_same_candidates(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     recorded = recorded_search(monkeypatch)
@@ -1153,7 +1159,7 @@ def test_a_search_stopped_after_knn_s_comparison_resumes_to_the_same_candidates(
     assert recorded.halved == expected
 
 
-@pytest.mark.usefixtures("without_screens")
+@pytest.mark.usefixtures("without_screens", "without_median_flags")
 def test_a_knn_card_shows_its_space_and_both_measures_in_words(tmp_path: Path) -> None:
     result = searched(mixed_study(tmp_path))
     fit = searched_knn_of(result)
@@ -1404,7 +1410,7 @@ def test_the_later_steps_leave_a_refused_knn_out(tmp_path: Path) -> None:
 # --- What a kNN card says of its list and its distances -------------------------------------
 
 
-@pytest.mark.usefixtures("without_screens")
+@pytest.mark.usefixtures("without_screens", "without_median_flags")
 def test_a_searched_knn_card_gives_its_own_result_first_with_the_measure_and_both_losses(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     recorded = recorded_search(monkeypatch)

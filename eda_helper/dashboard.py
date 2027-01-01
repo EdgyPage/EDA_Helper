@@ -509,6 +509,10 @@ SUITE_MODEL_FIELDS = [
           'through a power first, such as a log. '
           'zero_flags "on" adds a flag beside each number column with at least 20 zeros and 20 '
           'other values in the Training part, 1 where it is zero. '
+          'median_flags "on" adds one beside each number column with at least 20 Training rows '
+          'above its median and 20 others, 1 where it is above that median. '
+          'flags_together "on" adds one category of two or three flags that count only '
+          'together, where the search finds any. '
           'The Predictors "blanket" are the Markov blanket the Run plan found for the Target.'),
     field("budget", "Search budget", "budget",
           'Type 90 minutes and clear the field for the default. The search spends this '

@@ -11,9 +11,7 @@ import pandas as pd
 
 from . import search
 from .artifacts import artifact_id_of
-from .moves import (
-    FIT, PREPARATION_RULE, PREPARATION_STAGE, ZERO_FLAGS_MEANING, ZERO_FLAGS_STAGE,
-)
+from .moves import FIT, FLAGS_MEANING, PREPARATION_RULE, PREPARATION_STAGE
 from .records import ArtifactData, SearchStageResult
 from .search_comparisons import AS_IS, STRAIGHTENED
 from .run_summary import NEIGHBOUR_LISTS, SEARCH_PROFILE
@@ -174,6 +172,15 @@ def _search_stages_table(found: _SearchRows, stages: list[SearchStageResult]) ->
         _search_stages_caption(found, stages, table))
 
 
+def _flags_meaning_text(table: pd.DataFrame) -> str:
+    """What on and off are at each stage of flags in the `table` of the search's stages."""
+    text = ""
+    for stage, meaning in FLAGS_MEANING.items():
+        if table["stage"].eq(stage).any():
+            text = f"{text} At the stage {stage}, {meaning}"
+    return text
+
+
 def _search_stages_caption(found: _SearchRows, stages: list[SearchStageResult],
                            table: pd.DataFrame) -> str:
     """The caption of the `table` of the search's `stages`, saying only what it holds."""
@@ -186,8 +193,7 @@ def _search_stages_caption(found: _SearchRows, stages: list[SearchStageResult],
                    "interval (smaller is better), and the option it chose for later stages.")
     if _comparison_reasons_of(stages):
         caption = f"{caption} {search.PREDICTOR_LIST_RULE}"
-    if table["stage"].eq(ZERO_FLAGS_STAGE).any():
-        caption = f"{caption} At the stage {ZERO_FLAGS_STAGE}, {ZERO_FLAGS_MEANING}"
+    caption = f"{caption}{_flags_meaning_text(table)}"
     if table["predictor_count"].notna().any():
         caption = (f"{caption}{list_changes_text(found.lists)} predictor_count is how many "
                    "Predictors the model reads from the list, and predictors names them.")

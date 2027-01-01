@@ -203,8 +203,8 @@ def _stage_tables(stages: ArtifactData, profile: dict[str, object],
             caption = (f"Validation scores and intervals for the {name} options each "
                        "stand-in model could score. The option it chose for later stages "
                        "is marked (frozen).")
-        if stage == moves.ZERO_FLAGS_STAGE:
-            caption = f"{caption} {moves.ZERO_FLAGS_MEANING}"
+        if stage in moves.FLAGS_MEANING:
+            caption = f"{caption} {moves.FLAGS_MEANING[stage]}"
         if stage == search.PREDICTORS_STAGE:
             about_summaries = summary_lists_text(rows["option"])
             meanings = LIST_MEANINGS

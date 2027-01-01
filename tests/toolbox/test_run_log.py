@@ -44,7 +44,7 @@ import pytest
 import report_checks
 
 import eda_helper as eh
-from eda_helper import replay_recipe, replay_script, run_log
+from eda_helper import features, moves, replay_recipe, replay_script, run_log
 from eda_helper.artifacts import packet_files_of
 from eda_helper.model_cards import card_id_of
 from eda_helper.records import ArtifactData, Proposal, StepResult
@@ -219,7 +219,11 @@ def test_the_log_holds_no_cell_of_the_data_and_no_date_it_ran_on(walk: Logged) -
     # A whole order id, or a number with enough digits that no rounded score or setting is it.
     cells = {cell for name in ("order_id", "distance_km", "weight_kg", "order_value")
              for cell in raw[name] if len(cell.replace(".", "")) >= 5}
-    assert cells & set(re.findall(r"[A-Za-z0-9.]*[A-Za-z0-9]", text)) == set()
+    # A flag's cut is written in full, and the median of an odd number of rows is one's value.
+    cuts = {str(row.parameters["settings"]["threshold"]) for row in walk.of("feature_made")
+            if row.parameters["kind"] == features.MEDIAN_FLAG}
+    assert cuts
+    assert (cells - cuts) & set(re.findall(r"[A-Za-z0-9.]*[A-Za-z0-9]", text)) == set()
     assert datetime.date.today().isoformat() not in text
     # A column of numbers or codes would be as long as a part, and each has over 200 rows.
     assert max(len(held) for row in walk.rows for held in lists_in(row.parameters)) < 200
@@ -406,8 +410,11 @@ def test_the_search_s_budget_has_a_row(walk: Logged) -> None:
 def test_each_feature_made_and_each_fill_has_a_row(walk: Logged, target: str) -> None:
     made = {row.column: row.parameters["sources"]
             for row in walk.of("feature_made", target=target)}
-    assert made == {row["predictors"]: [row["sources"]]
-                    for row in walk.table(f"made-features-{target}")}
+    # The search makes its flags after the table of the rote features.
+    flags = {name: list(flag["sources"]) for flag in moves.flags_made_by(
+                 walk.profile(f"models-{target}")["search"]) for name in flag["names"]}
+    assert made == flags | {row["predictors"]: [row["sources"]]
+                            for row in walk.table(f"made-features-{target}")}
     fills = [(row.column, row.answer) for row in walk.of("fill_chosen", target=target)]
     assert sorted(fills) == sorted((row["predictor"], row["fill"])
                                    for row in walk.table(f"model-fills-{target}"))
@@ -547,7 +554,7 @@ def test_a_search_choice_gives_its_loss_the_best_other_one_and_the_rule(walk: Lo
         assert "the median miss" in row.reason
         rule = "unless another is shown better"
         if (row.action == "search_option_chosen"
-                and row.parameters["stage"] != "preparation"):
+                and row.parameters["stage"] not in {"preparation", *moves.FLAGS_MEANING}):
             rule = "takes the smallest loss"
         assert rule in row.reason
 

@@ -8,7 +8,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from . import intervals, page, report
+from . import features, intervals, page, report
 from .artifacts import artifact_id_of, packet_path_of
 from .augmentation import OVERSAMPLING
 from .model_cards import card_id_of, cox_terms_text_of, model_id_of, terms_text_of
@@ -240,9 +240,11 @@ def _neighbour_space_html(space: dict[str, object], links: report.ReportLinks, *
 def _search_choices_html(data: dict[str, object], links: report.ReportLinks,
                          target_type: str | None) -> str:
     """How the search chose the model's Predictor list and its preparation, where it compared
-    any, what each column it straightens does, and which of its interactions were made from
-    straightened columns."""
+    any, what each flag it reads says, what each column it straightens does, and which of its
+    interactions were made from straightened columns."""
     reasons = [data[name] for name in ("list_choice", "preparation_choice") if name in data]
+    reasons += [features.flag_text_of(item) for item in data.get("features", [])
+                if item["kind"] in features.FLAG_KINDS]
     shown = "".join(f"<p>{page.escaped_text(reason)}</p>" for reason in reasons)
     if "straightened" in data:
         shown += _straightened_html(data["straightened"], links, str(data["target"]),

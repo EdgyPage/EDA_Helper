@@ -10,8 +10,8 @@ from dataclasses import replace
 from . import search
 from .clean_dataset import TRAINING, VALIDATION
 from .moves import (
-    HALVING_STEP, PREDICTORS_STAGE, PREPARATION_STAGE, REFUSAL, STAGE_PINS, ZERO_FLAGS_STAGE,
-    Move, Record, Start,
+    FLAGS_TOGETHER_STAGE, HALVING_STEP, MEDIAN_FLAGS_STAGE, PREDICTORS_STAGE,
+    PREPARATION_STAGE, REFUSAL, STAGE_PINS, ZERO_FLAGS_STAGE, Move, Record, Start,
 )
 from .steps_explore_interactions import _without
 from .steps_explore_model_rows import _part_positions_of
@@ -22,10 +22,15 @@ from .suite_models import model_row
 
 # Each stage `suite.pin` names by its key (`moves.STAGE_PINS` turned round).
 PINNED_STAGES = {key: stage for stage, key in STAGE_PINS.items()}
-# Why a stage whose options rest on the dataset's number columns has none here.
+# Why a stage whose options rest on the dataset's columns has none here.
 NOTHING_TO_TRY = {
     ZERO_FLAGS_STAGE: "No number column of the dataset has enough zeros among other values "
                       "for a flag that would tell a model something new.",
+    MEDIAN_FLAGS_STAGE: "No number column of the dataset has enough Training rows on both "
+                        "sides of its median for a flag that would tell a model something new.",
+    FLAGS_TOGETHER_STAGE: "No two or three yes/no columns, or numbers cut in two, were found "
+                          "to count only together. They are looked for only where the Target "
+                          "is a number or yes/no.",
     PREPARATION_STAGE: "No number column of the dataset is skewed in a way a power would "
                        "straighten."}
 
@@ -110,10 +115,10 @@ def _pinned_choices_of(found: _SearchRows, pin: dict[str, dict[str, object]],
 
 def _missing_reason_of(found: _SearchRows, stage: str | None, value: object,
                        choices: dict[str, str]) -> str:
-    """Why the search has no Predictor list, zero flags or preparation `value` for a model
+    """Why the search has no Predictor list, flags or preparation `value` for a model
     pinned to it and to its other stage `choices`, as a sentence; "" where it has one or `stage`
     picks neither."""
-    if stage in (ZERO_FLAGS_STAGE, PREPARATION_STAGE):
+    if stage in NOTHING_TO_TRY:
         refused = [entry.reason for entry in found.record.entries
                    if entry.kind == REFUSAL and entry.step == stage]
         return " ".join([NOTHING_TO_TRY[stage], *refused])

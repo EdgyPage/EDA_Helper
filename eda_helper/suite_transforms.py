@@ -22,8 +22,8 @@ Prepare shows each number column's shape and proposes no power transform: it mak
 where a Decision in the Run file asks for it (`asked_transform_proposals`). Explore chooses, by
 how a model then predicts: it straightens a skewed number column for a model or a pair that
 reads it so, by the same two transforms, at the λ that fits its Training values best
-(`straightening_power_of`), and gives a model a flag that says where one is zero
-(`zero_flag_of`).
+(`straightening_power_of`), and gives a model flags beside its numbers
+(`features.number_flag_of`).
 
 The table of shapes says where a power transform would help: a skew beyond ±1, and a λ that
 changes something and straightens the normal Q–Q plot. It judges by sizes, never a normality
@@ -75,8 +75,6 @@ TRANSFORM_SAMPLE_ROWS = 200_000
 FEWEST_VALUES = 20
 # The step every Proposal here comes from.
 STEP = "transform_proposals"
-# A flag beside a number column that says where it is zero, as the run log names its kind.
-ZERO_FLAG = "zero flag"
 TABLE_COLUMNS = ("predictor", "rows", "rows_sampled", "seed", "skew", "qq_correlation",
                  "transform", "lambda_estimate", "interval_low", "interval_high",
                  "lambda_proposed", "proposed_as", "standard_inside", "skew_after",
@@ -202,13 +200,6 @@ def _no_power_text(failure: Exception) -> str:
     """Why no power could be fitted to a column, from SciPy's `failure`, as sentences."""
     return ("The search for the power that fits it best found none. SciPy's own message: "
             f"{str(failure).strip().rstrip('.')}.")
-
-
-def zero_flag_of(values: np.ndarray) -> np.ndarray:
-    """1 where a number column's `values` are zero and 0 on every other row, one with no value
-    among them: what a model reads beside the number where zero is a case of its own, such as
-    no order at all."""
-    return (values == 0).astype(np.float64)
 
 
 def straightened_values_of(values: np.ndarray, power: dict[str, object]) -> np.ndarray:
@@ -1120,6 +1111,12 @@ def is_yes_no(values: np.ndarray) -> bool:
     least one is present: a yes/no column, whose mean is its share of yes."""
     present = values[~np.isnan(values)]
     return present.size > 0 and bool(np.isin(present, (0.0, 1.0)).all())
+
+
+def is_yes_no_column(series: pd.Series) -> bool:
+    """Whether a Clean dataset's column is typed yes/no: a category of False and True."""
+    return (isinstance(series.dtype, pd.CategoricalDtype)
+            and series.dtype.categories.dtype.kind == "b")
 
 
 def is_number_dtype(dtype: object) -> bool:
