@@ -32,7 +32,11 @@ that chance lies from what happened: 1 less the chance for a yes, the chance its
 There are three measures: **AUC**, the share of pairs of one yes and one no where the yes was
 given the higher chance (0.5 is a coin toss, 1 is every pair in order); **calibration**, the
 share of yes less the mean chance the model gave, so above 0 the model gives too low a chance
-here; and the share of large misses, as above.
+here; and the share of large misses, as above. A fourth column, `large_miss_excess`, is that share
+less the share the model's own chances expect, which is the share there would be if those chances
+were right. Near 0, there are about as many large misses as right chances would give, however many
+that is: a Segment with 22% large misses and an excess of 0.0005 shows no sign of wrong chances. An
+excess of 0.08 is 8 percentage points more than they expect.
 
 Each comes with an interval at the run's confidence level that resamples whole Units (see the
 guide's entry on the interval that resamples whole Units), since rows of one Unit, such as one
@@ -78,20 +82,24 @@ yes/no Target an actual value other than 0 or 1, or a chance outside 0 to 1.
 
 Ranking many Segments is screening many findings. The gap orders the Segments; beside it, each
 ranked Segment gets a one-sided p-value for a simpler question, whether the big misses gather
-here more than chance would put them (a share of large misses above the overall share). The
-p-values are adjusted by Benjamini-Hochberg across the ranked Segments (see its entry). For a
-Segment the tree or the scan found, that adjustment counts only the Segments kept, not every
-group searched, so its p-value is smaller than a fresh one would be, and its row says so.
+here more than chance would put them (a share of large misses above the overall share). For a
+yes/no Target, a chance near a half is missed by more even when it is right, so the test first
+takes off the share of large misses that the model's own chances expect
+(`large_miss_excess`). The p-values are adjusted by Benjamini-Hochberg across the ranked
+Segments and every other group the scan scored (see its entry), and `groups_counted` says how
+many that is. The groups the tree looked at
+and didn't keep aren't counted, so a found Segment's p-value can still be smaller than a fresh
+one would be, and its row says so.
 
 ## Its effect size, and how to read it
 
-The gap between a Segment and every row, in the Target's units: "At harbour, the
-90th-percentile error is 41 minutes against 14 overall (95% interval 36 to 47, resampling whole
-Units: 600 rows from 30 Units)." Then the share of large misses, a separate check: "31% of its
-rows are large misses, against 10% overall (p < 0.001 after Benjamini-Hochberg over the 6
-ranked site Segments)." A median error of 4 minutes with a bias of +3 says the model predicts
-too low here, by about 3 minutes on a typical row. A skill of 0.05 says the Predictors barely
-help inside this Segment.
+The gap between a Segment and every row, in the Target's units: "At harbour, the 90th-percentile
+error is 41 minutes against 14 overall (95% interval 36 to 47, resampling whole Units: 600 rows
+from 30 Units)." Then the share of large misses, a separate check: "31% of its rows are large
+misses, against 10% overall (p < 0.001 after Benjamini-Hochberg over 40 groups, the 6 ranked site
+Segments among them)." A median error of 4 minutes with a bias of +3 says the model predicts too
+low here, by about 3 minutes on a typical row. A skill of 0.05 says the Predictors barely help
+inside this Segment.
 
 ## What it can't tell you
 
@@ -112,14 +120,15 @@ they are read beside the others, never alone. Skill is scikit-learn's D² of the
 worked out inside the Segment, so its baseline is the Segment's own median, not the overall
 one.
 
-The p-value treats each Unit's rows as moving together. The share of large misses is the
-Segment's large misses over its rows, and its standard error is the cluster-robust one
-("cluster" there meaning a Unit) (Cameron and Miller 2015): for each Unit, take its large
-misses less its rows times the share, and square it; sum those over the Units, divide by the
-square of the Segment's rows, and scale by the number of Units over one fewer; the square root
-of that is the standard error. The statistic is the share less the overall share over that
-standard error, read against the normal distribution. Where every Unit has the same share
-there is no spread to read: the p-value is 1 at or below the overall share, and none above it.
+The p-value treats each Unit's rows as moving together. The share of large misses is the Segment's
+large misses over its rows, and its standard error is the cluster-robust one ("cluster" there
+meaning a Unit) (Cameron and Miller 2015): for each Unit, take its large misses less its rows
+times the share, and square it; sum those over the Units, divide by the square of the Segment's
+rows, and scale by the number of Units over one fewer; the square root of that is the standard
+error. The statistic is the share less the overall share over that standard error, read against
+the normal distribution. For a yes/no Target both shares are the excess described above, and an
+overall excess below 0 counts as 0. Where every Unit has the same share there is no spread to
+read: the p-value is 1 at or below the overall share, and none above it.
 
 ## Sources
 

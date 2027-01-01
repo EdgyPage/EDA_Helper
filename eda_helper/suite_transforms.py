@@ -73,6 +73,9 @@ SKEW_LIMIT = 1.0
 TRANSFORM_SAMPLE_ROWS = 200_000
 # A Predictor with fewer values present than this gets no transform.
 FEWEST_VALUES = 20
+# A power that leaves its values closer together than this share of the largest leaves mostly
+# rounding between them, so their skew can't be read.
+LEAST_RELATIVE_SPREAD = 1e-12
 # The step every Proposal here comes from.
 STEP = "transform_proposals"
 TABLE_COLUMNS = ("predictor", "rows", "rows_sampled", "seed", "skew", "qq_correlation",
@@ -155,9 +158,10 @@ def yeo_johnson_lambda(values: np.ndarray, level: float) -> PowerLambda:
 def straightening_power_of(values: np.ndarray) -> dict[str, object] | None:
     """The power that straightens a number column whose Training values are `values`, every one
     of them read (`fitted_power_of`), or None where there is nothing to straighten: too few
-    values, a skew within SKEW_LIMIT, one no power brings nearer 0, or only two different
-    values, which any power leaves as two. Refused, with why, where the column is skewed and no
-    power can be fitted to it."""
+    values, a skew within SKEW_LIMIT, one no power brings nearer 0, only two different values,
+    which any power leaves as two, or a power so strong that it leaves the values the same but
+    for rounding. Refused, with why, where the column is skewed and no power can be fitted to
+    it."""
     present = values[np.isfinite(values)]
     if len(present) < FEWEST_VALUES or len(np.unique(present)) < 3:
         return None
@@ -172,6 +176,8 @@ def straightening_power_of(values: np.ndarray) -> dict[str, object] | None:
     if not np.isfinite(straightened).all():
         refuse(f"The power that fits it best, {power_text_of(power)}, gives a number too large "
                "to hold.")
+    if not np.ptp(straightened) > LEAST_RELATIVE_SPREAD * np.abs(straightened).max():
+        return None
     if not abs(float(stats.skew(straightened, bias=False))) < abs(skew):
         return None
     return power

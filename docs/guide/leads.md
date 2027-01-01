@@ -39,9 +39,18 @@ A shared gap requires **every model with a Segment table** to meet the same test
 A model's gap counts as measurably worse when the Segment is ranked, misses more than
 overall (its 90th-percentile error above the overall one; for a yes-or-no Target, its AUC
 below), and its share of large misses (those beyond the overall 90th percentile, so 10% of all
-rows) is above that 10% with a p-value under 0.05 once adjusted across the ranked Segments
-(Benjamini-Hochberg). For a yes-or-no Target, a row's miss is how far its chance of a yes lies
-from its 0 or 1. The p-value's standard error treats each Unit's rows as moving together.
+rows) is above that 10% with a p-value under 0.05 once adjusted (Benjamini-Hochberg) across the
+ranked Segments and every other group the scan scored. The p-value's standard error treats each
+Unit's rows as moving together.
+
+For a yes-or-no Target, that last test differs. A row's miss is how far its chance of a yes lies
+from its 0 or 1, so a chance can be right and still miss by a lot. Where half the rows are a yes,
+a right chance of 0.5 misses every row by 0.5. Where 1 in 20 is a yes, a right chance of 0.05
+misses 19 rows in 20 by only 0.05. So the test works out what share of large misses the model's
+own chances expect, which is the share there would be if those chances were right, and takes it
+off. It compares what is left with the same figure over all rows, or with 0 where that figure is
+below 0: a Segment is measurably worse only where its chances are wrong.
+
 Then three checks, the ones its sentence names:
 
 - **no column checked explains it**: boosted trees try to predict the misses of the model

@@ -158,9 +158,11 @@ def cut_at(values: np.ndarray, shares: list[float], levels: list[str]) -> np.nda
 
 def orders() -> pd.DataFrame:
     """Synthetic orders as Raw data, every value a string. Every Target rises with the
-    distance, one site, one priority and the weight. One class of the yes/no and of the
-    categorical Target is rare, the counts spread more than Poisson's, and an order still open
-    at the data's end has no closing date."""
+    distance, one site, one priority and the weight. The categorical Target also rises as the
+    weight leaves its middle, so bins of it are proposed: SMOTE-NC needs a category, and that
+    Target has no other. One class of the yes/no and of the categorical Target is rare, the
+    counts spread more than Poisson's, and an order still open at the data's end has no closing
+    date."""
     rng = np.random.default_rng(25)
     days = pd.Timestamp("2025-01-01") + pd.to_timedelta(rng.integers(0, 365, ROWS), "D")
     site = rng.choice(["Łódź", "north", "east"], ROWS, p=[0.5, 0.3, 0.2])
@@ -186,7 +188,8 @@ def orders() -> pd.DataFrame:
                         np.exp(4 + 0.3 * linear + rng.normal(0, 0.3, ROWS))],
         "items": items.astype(str),
         "late": cut_at(linear + noise[0], [0.9], ["no", "yes"]),
-        "carrier": cut_at(linear + noise[1], [0.5, 0.9], ["parcel", "pallet", "letter"]),
+        "carrier": cut_at(linear + noise[1] + 1.2 * np.abs(weight - 10),
+                          [0.5, 0.9], ["parcel", "pallet", "letter"]),
         "condition": cut_at(linear + noise[2], [0.33, 0.66], ["Poor", "Fair", "Good"]),
     }, dtype=object)
     # A run's Grouping column is in each of its datasets. Only the visits' Target reads it.

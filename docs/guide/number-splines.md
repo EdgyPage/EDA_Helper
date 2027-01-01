@@ -19,6 +19,13 @@ spline. Pass the improvement and its interval to `proposed_number_features`.
 The helper suggests a spline when the improvement is positive and its interval lies
 entirely above zero.
 
+Explore checks every number Predictor this way, so it shares the run's error rate among them: with
+10 number Predictors at 95% confidence, each is allowed 5% / 10 = 0.5%, so each interval is at
+99.5%. The improvement is in the mean absolute error for a number Target, the AUC for a yes/no one
+and the log loss for several classes. The Data packet's table "Every check of bins and splines",
+one for each Target, lists every check, whatever came of it. A number that holds one value for each
+level of a category can go unchecked (see the entry on quantile bins).
+
 ## What it assumes, and how the Toolbox checks
 
 The knots are the smallest and largest observed Training values and the two quantiles a
@@ -34,6 +41,8 @@ Read the curve or compare two model predictions. For example, with Training valu
 0 to 1 than from 2 to 3 while keeping the curve smooth.
 
 ## What it can't tell you
+
+Validation proposed the spline, and no later rows have tested it, so it isn't a finding yet.
 
 Large bends where there were few Training measurements can be uncertain. The end behavior
 outside the Training range comes from the saved transformation, so it offers no evidence

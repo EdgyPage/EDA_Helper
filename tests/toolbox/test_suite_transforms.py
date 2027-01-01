@@ -574,3 +574,14 @@ def test_invalid_saved_training_flag_names_the_expected_type() -> None:
     with pytest.raises(Refused, match="center_on_training.*true or false"):
         suite_transforms.training_combination_values_of(
             columns, ["a", "b"], change, np.array([True]))
+
+
+def test_a_power_that_leaves_only_rounding_between_the_values_straightens_nothing() -> None:
+    """The rows of each site, counted: Box-Cox's best power is near -10, which turns every
+    count into the same number but for rounding."""
+    counts = np.array([140, 143, 146, 150, 150, 171])
+    values = np.repeat(counts, counts).astype(float)
+    straightened = suite_transforms.straightened_values_of(
+        values, suite_transforms.fitted_power_of(values))
+    assert np.ptp(straightened) < 1e-14
+    assert suite_transforms.straightening_power_of(values) is None
