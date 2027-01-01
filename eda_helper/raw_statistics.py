@@ -171,6 +171,15 @@ def scored_rows_of(outcomes: Outcomes, predicted: np.ndarray) -> np.ndarray:
     return ~np.isnan(outcomes.actual) & _is_known(predicted)
 
 
+def squared_misses_of(outcomes: Outcomes, predicted: np.ndarray) -> np.ndarray:
+    """Each row's squared miss: of its number, of its chance of yes, or of every class's chance,
+    summed. A yes/no Target's two chances miss by the same, so one of them is counted."""
+    if outcomes.target_type in (*NUMBER_TYPES, "boolean"):
+        return np.square(outcomes.actual - predicted)
+    happened = outcomes.actual[:, np.newaxis] == np.arange(len(outcomes.classes))
+    return np.square(predicted - happened).sum(axis=1)
+
+
 def _is_known(predicted: np.ndarray) -> np.ndarray:
     """Which rows have a prediction, for every class where there are several."""
     known = np.isfinite(predicted)
@@ -199,10 +208,7 @@ class _Scored:
             self.chances = np.column_stack([1 - predicted, predicted])
         self.decided = self._decisions()
         self.losses = row_losses_of(outcomes.actual, predicted, outcomes.target_type)
-        misses = np.square(self.chances - (self.codes[:, np.newaxis]
-                                           == np.arange(len(outcomes.classes))))
-        # A yes/no Target's two chances miss by the same, so one of them is counted.
-        self.squared = misses[:, 1] if outcomes.is_yes_no else misses.sum(axis=1)
+        self.squared = squared_misses_of(outcomes, predicted)
         if policy.costs is not None:
             self.costs = self._costs_of_rows()
 

@@ -22,8 +22,8 @@ from dataclasses import dataclass, field
 from . import reader_notes
 from .notes import EmptyNote, note_control, note_control_growth, note_html
 from .page import (CITATION_SCRIPT, LOG_FILTERS_CSS, LOG_FILTERS_SCRIPT, OPENING_VIEW,
-                   VIEW_SHOWS, VIEWS, ArticleSection, article, artifact_previews,
-                   escaped_text, extra_styles, link_html, packet_href, page)
+                   PERFORMANCE_LOG_SCRIPT, VIEW_SHOWS, VIEWS, ArticleSection, article,
+                   artifact_previews, escaped_text, extra_styles, link_html, packet_href, page)
 from .records import ArtifactData
 from .report_claims import NumberClaim, Pointer, headline_text, how_sure_text, pointer_text
 from .report_topics import Topic
@@ -82,8 +82,10 @@ class PageAssets:
         scripts = [CITATION_SCRIPT] if self.artifacts else []
         if " data-filter=" in body or " data-life=" in body:
             styles.append(LOG_FILTERS_CSS)
-        if " data-filter=" in body:
+        if ' id="log-shown"' in body:
             scripts.append(LOG_FILTERS_SCRIPT)
+        if ' class="performance-log"' in body:
+            scripts.append(PERFORMANCE_LOG_SCRIPT)
         html = page(title, body, [*self.css, *styles], scripts, views=True)
         if not self.reader_notes_of:
             return html

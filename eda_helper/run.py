@@ -130,6 +130,7 @@ from .run_log import read_log, record_action
 from .run_log.actions import PERSON
 from .run_log.log import settled_text, with_answers, with_step_rows, write_log
 from .run_log.register import write_register
+from .performance_log import write_performance_log
 from .run_log.lineage import (
     GOING_AHEAD,
     check_change_records,
@@ -629,6 +630,7 @@ def _log_step(run_folder: Path, step_name: str, results: dict[str, StepResult],
     rows = with_answers(rows, proposals, content["decisions"], targets)
     write_log(packet, rows)
     write_register(packet, rows, run_folder.name)
+    write_performance_log(packet, rows, run_folder.name)
 
 
 def _rows_of_changes(result: StepResult, content: dict[str, object]) -> list[LogRow]:

@@ -213,14 +213,13 @@ LOG_FILTERS_CSS = """\
 .log-filters{display:flex;flex-wrap:wrap;gap:6px 16px}
 .log-filters select{max-width:240px;font:inherit}
 [data-life]{scroll-margin-top:96px}"""
-LOG_FILTERS_SCRIPT = """\
-// The run log's filters: each <select data-filter="model"> leaves the table's rows whose
-// data-model is the value chosen, or every row at "all". A row about several columns lists them
-// in its data-columns. With scripts off, every row shows.
-(() => {
-  const filters = [...document.querySelectorAll('select[data-filter]')];
-  const rows = [...document.querySelectorAll('tr[data-row]')];
-  const count = document.getElementById('log-shown');
+# What both logs' scripts filter with.
+_FILTER_ROWS_JS = """\
+// Leaves the `rows` that match every one of the `filters`, now and at each change, and then
+// calls `then` with how many show. A row matches a filter at "all", or whose value it has in
+// the data- attribute the filter names. One about several columns lists them in its
+// data-columns.
+function filterRows(rows, filters, then = () => {}) {
   const columnsOf = new Map(rows.map(row => [row, JSON.parse(row.dataset.columns || '[]')]));
   function matches(row, filter) {
     const name = filter.dataset.filter;
@@ -231,12 +230,59 @@ LOG_FILTERS_SCRIPT = """\
     for (const row of rows) {
       row.hidden = !filters.every(filter => matches(row, filter));
     }
-    const shown = rows.filter(row => !row.hidden).length;
-    count.textContent = `Showing ${shown} of ${rows.length} rows`;
+    then(rows.filter(row => !row.hidden).length);
   }
   filters.forEach(filter => filter.addEventListener('change', showMatches));
   // A browser can bring back the last choices when the page is opened again.
   window.addEventListener('pageshow', showMatches);
+}
+"""
+LOG_FILTERS_SCRIPT = _FILTER_ROWS_JS + """\
+// The run log's filters: each <select data-filter="model"> leaves the table's rows whose
+// data-model is the value chosen, or every row at "all". With scripts off, every row shows.
+(() => {
+  const filters = [...document.querySelectorAll('select[data-filter]')];
+  const rows = [...document.querySelectorAll('tr[data-row]')];
+  const count = document.getElementById('log-shown');
+  filterRows(rows, filters, shown => {
+    count.textContent = `Showing ${shown} of ${rows.length} rows`;
+  });
+})();
+"""
+
+# The performance log's table, on the page that shows it: its script. Its filters are laid out
+# as the run log's are.
+PERFORMANCE_LOG_SCRIPT = _FILTER_ROWS_JS + """\
+// The performance log's tables, one for each Target: each <select data-filter="part"> leaves
+// the rows whose data-part is the value chosen, and each <button data-sort="size"> puts the
+// rows in the order of their data-size, largest first, then smallest first when pressed again.
+// A row with no such value comes last. With scripts off, every row shows.
+(() => {
+  for (const log of document.querySelectorAll('.performance-log')) {
+    const body = log.querySelector('tbody');
+    const rows = [...body.rows];
+    const filters = [...log.querySelectorAll('select[data-filter]')];
+    const buttons = [...log.querySelectorAll('button[data-sort]')];
+    const valueOf = (row, name) => {
+      const text = row.getAttribute(`data-${name.replaceAll('_', '-')}`);
+      return text === null ? null : Number(text);
+    };
+    function sortBy(button) {
+      const name = button.dataset.sort;
+      const smallestFirst = button.getAttribute('aria-pressed') === 'true'
+        && button.dataset.order === 'largest';
+      for (const other of buttons) other.setAttribute('aria-pressed', other === button);
+      button.dataset.order = smallestFirst ? 'smallest' : 'largest';
+      const sorted = [...rows].sort((one, other) => {
+        const [first, second] = [valueOf(one, name), valueOf(other, name)];
+        if (first === null || second === null) return (first === null) - (second === null);
+        return smallestFirst ? first - second : second - first;
+      });
+      body.append(...sorted);
+    }
+    filterRows(rows, filters);
+    buttons.forEach(button => button.addEventListener('click', () => sortBy(button)));
+  }
 })();
 """
 
@@ -762,6 +808,15 @@ _TABLE_CELL = "<td>"
 _EMPTY_CELL = "<td></td>"
 # Leave small savings alone. The table-level rule itself costs about this many bytes.
 _LEAST_COMPACT_SAVING = 128
+
+
+def filter_html(name: str, label: str, values: dict[str, str]) -> str:
+    """A log table's filter named `label`: every row, or those whose `data-` attribute `name`
+    has one of `values`, each shown in the words it gives."""
+    options = "".join(f'<option value="{escaped_text(value)}">{escaped_text(words)}</option>'
+                      for value, words in values.items())
+    return (f'<label>{label} <select data-filter="{name}"><option value="">all</option>'
+            f"{options}</select></label> ")
 
 
 def data_table(data: pd.DataFrame, note: str = "", *, row_classes: list[str] | None = None,

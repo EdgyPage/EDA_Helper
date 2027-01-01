@@ -165,6 +165,24 @@ and `rows` its `rows_read`; `kept` is true for a fit that has a Model card, `set
 set of fits it is in, and `stands` is false for a fit that the run's models no longer use since
 you changed the run.
 
+`performance-log.csv` sets the models side by side, made from the log too: a row for each fit
+and each set of fits, on each part of the Split it was scored on, with its measures, its gain
+over the baseline and over the all-rows model, and how much of the signal it recovered. Its
+measures have the names of `statistics_kept`: `recall` is the sensitivity, `mean_error` the mean
+bias and `bias` the median one. `size` counts the different Predictors read. `search` says
+which models the search could use: `both` is those a person can read and the black-box ones.
+`branch` is the id of the rows scored, and `segment` the rule that picks them. `policy` is how a
+chance becomes a class: `standard`, or `error_costs` for the costs you stated. A set has a row
+for all it served, with `route` empty, and one for each branch that served some, with that
+branch's id in `route`. With one branch the two have the same numbers.
+
+The gains and shares are percents of squared misses. The all-rows model is the one the run
+settled on from every row.
+`share_of_best` is an estimate that tends to read too high, so above 0 read it as "at most";
+below 0, the model did worse than the baseline. The share of the ceiling is an estimate too,
+given as a range. `reasons` says why a gain, a share or a measure is missing, and is silent on
+the measures of another kind of Target. None of it chooses a model.
+
 **Three kinds of table beside the log do hold your data, row by row:** those in `table/` whose
 names start with `kept-predictions-`, `confirmation-kept-predictions-` and
 `category-kept-predictions-` have each row's actual value and what a kept model predicted for
@@ -747,7 +765,15 @@ ACTIONS: dict[str, Action] = {
         may_fill={
             "classes": "a Target of classes' own, in the order of matrix",
             "positive": "a yes/no Target's positive class, which its rates are of",
-            "by_class": "each class's own measures, for a Target of several classes"}),
+            "by_class": "each class's own measures, for a Target of several classes",
+            "ceiling": "on Confirmation, an estimate of how much of the predictable part of "
+                       "the Target the model predicts: the low and high ends of a range, in "
+                       "percent, or the reason there is none. performance-log.csv has it as "
+                       "share_of_ceiling_low and share_of_ceiling_high",
+            "beside_all_rows": "for a category's leading model, its summed squared_error on "
+                               "the Validation rows that it and the all-rows model can both "
+                               "predict, and that model's, all_rows_squared_error, weighted "
+                               "where the rows are"}),
     "model_refused": Action(
         meaning="A check of k-nearest neighbours refused that model for a Target. The fit was "
                 "made, and was then left out of the scores, the ranking and the saved models. "

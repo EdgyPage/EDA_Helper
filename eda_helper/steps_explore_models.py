@@ -69,7 +69,9 @@ from .steps_explore_model_rows import (
 from .steps_explore_model_sizes import (
     _leading_measure_of, _predictor_counts_of, _size_group_tables_of, _with_sizes,
 )
-from .steps_explore_model_statistics import add_category_statistics, add_model_statistics
+from .steps_explore_model_statistics import (
+    add_category_statistics, add_model_statistics, paired_misses_of,
+)
 from .steps_explore_model_time_to_event import _time_to_event_models_of
 from .steps_explore_node_gains import _graph_nodes_of, _node_gains_of
 from .steps_explore_run_log import log_category_models, log_models
@@ -337,7 +339,7 @@ def _category_models_of(inputs: StepInputs, profile: dict[str, object], column: 
     """The search of one `category` of `column`, whose rows are at the positions `inside`: the
     Model card of its leading model, its models' scores, the record of its features and choices,
     each fit to save, and its rows of the run log, with its `rows_by_part`; and that model
-    beside the `all_rows` one (`_compared_line_of`), None where the search has no model with a
+    beside the `all_rows` one (`_beside_all_rows_of`), None where the search has no model with a
     score. It offers no Proposal: a Decision is on what every row shows."""
     in_branch = np.zeros(len(all_rows.part), dtype=bool)
     in_branch[inside] = True
@@ -358,11 +360,13 @@ def _category_models_of(inputs: StepInputs, profile: dict[str, object], column: 
                                                   searched.filled_by))
         searched.result.artifacts.append(_rows_read_table_of(rows))
         leader = _leading_fit_of(board, searched.fits, setup)
-        card = None
+        card, line, beside_all_rows = None, None, None
         if leader is not None:
             card = _category_card_of(inputs, profile, searched, scores, board, leader)
+            line, beside_all_rows = _beside_all_rows_of(searched, leader, inside, all_rows)
         statistics = StepResult()
-        add_category_statistics(rows, scores, fits.fits, branch, leader, statistics)
+        add_category_statistics(rows, scores, fits.fits, branch, leader, statistics,
+                                beside_all_rows=beside_all_rows)
     left_out = setup.get("refusals", {}) | setup.get("ruled_out", {})
     settings_of = {item["name"]: item["settings"] for item in setup["search"]["candidates"]}
     items = [replace(item, branch=branch.label) for item in _models_to_write_of(
@@ -381,9 +385,7 @@ def _category_models_of(inputs: StepInputs, profile: dict[str, object], column: 
             inputs, profile, searched, card, table, place=opening.place,
             parent=opening.parent, evidence=record.id,
             rows_by_part=rows_by_part), *statistics.log_rows])
-    if leader is None:
-        return result, None
-    return result, _compared_line_of(searched, leader, inside, all_rows)
+    return result, line
 
 
 def _category_records_of(searched: SearchedBranch, scores: ModelScores
@@ -460,23 +462,28 @@ def _category_card_of(inputs: StepInputs, profile: dict[str, object], searched: 
             "branch": branch.identifier, "segment_rule": branch.rule})
 
 
-def _compared_line_of(searched: SearchedBranch, leader: FittedModel, inside: np.ndarray,
-                      all_rows: _AllRowsModel) -> dict[str, object]:
-    """The `leader` of a category's search beside the `all_rows` model, each one's loss on the
-    category's Validation rows, among those at the positions `inside`, that both can
-    predict."""
+def _beside_all_rows_of(searched: SearchedBranch, leader: FittedModel, inside: np.ndarray,
+                        all_rows: _AllRowsModel
+                        ) -> tuple[dict[str, object], dict[str, float | None] | None]:
+    """The `leader` of a category's search beside the `all_rows` model on the category's
+    Validation rows, among those at the positions `inside`, that both can predict: a line with
+    each one's loss, and their misses as the log holds them, None without such a row."""
     rows = searched.rows
-    loss, all_rows_loss, positions = None, None, np.empty(0, dtype=np.intp)
+    loss, all_rows_loss, misses = None, None, None
+    positions = np.empty(0, dtype=np.intp)
     if all_rows.fit is not None:
         positions = comparison_rows_of({"own": rows, "all rows": all_rows}, inside,
                                        all_rows.split_columns, VALIDATION).positions
     if len(positions):
-        loss = loss_of_predictions(rows, positions, predictions_of(leader, rows, positions))
-        all_rows_loss = loss_of_predictions(
-            rows, positions, all_rows.predicted[np.searchsorted(all_rows.positions, positions)])
-    return {"branch": searched.branch.identifier, "rule": searched.branch.rule,
+        predicted = predictions_of(leader, rows, positions)
+        by_all_rows = all_rows.predicted[np.searchsorted(all_rows.positions, positions)]
+        loss = loss_of_predictions(rows, positions, predicted)
+        all_rows_loss = loss_of_predictions(rows, positions, by_all_rows)
+        misses = paired_misses_of(rows, positions, predicted, by_all_rows)
+    line = {"branch": searched.branch.identifier, "rule": searched.branch.rule,
             "fit": leader.number, "all_rows_fit": all_rows.fit,
             "validation_rows": len(positions), "loss": loss, "all_rows_loss": all_rows_loss}
+    return line, misses
 
 
 def _compared_table_of(profile: dict[str, object], column: str,

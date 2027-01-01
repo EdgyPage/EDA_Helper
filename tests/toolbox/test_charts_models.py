@@ -83,12 +83,24 @@ def node_gains() -> Chart:
                                           drawn_for=DRAWN_FOR)
 
 
+# Three models checked on Confirmation, one from each search.
+CHECKED = pd.DataFrame({"full_name": ["Tree 1", "Forest 2", "Linear 3"], "size": [2, 9, 5],
+                        "share_of_best": [71.0, 100.0, 84.0],
+                        "search": ["readable", "black-box", "both"]})
+
+
+def signal_recovered() -> Chart:
+    return charts_models.signal_recovered_chart(CHECKED, "delivery", "graph:signal-recovered",
+                                                drawn_for=DRAWN_FOR)
+
+
 MODEL_GRAPHS: dict[str, Callable[[], Chart]] = {
     "explore: the model curve": model_curve,
     "explore: the learning curve": learning_curve,
     "explore: the cost curve": cost_curve,
     "explore: the search's path": search_path,
     "explore: what each Node adds": node_gains,
+    "explore: the signal each model recovered": signal_recovered,
     "forecast: the methods' Validation scores": method_scores,
 }
 

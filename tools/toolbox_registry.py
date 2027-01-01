@@ -199,6 +199,8 @@ FILES: tuple[str, ...] = (
     "run_log/search_record.py",                         # 30 the search, from the log alone
     # 31 the counts and sums behind each score, as explore logs them and as the log gives them
     "raw_statistics.py", "steps_explore_model_statistics.py", "run_log/statistics.py",
+    # 45 every model's measures side by side, and the Report's page of them
+    "performance_log.py", "report_explore_performance.py",
 )
 
 # The layers of the Toolbox's modules, lowest first, each with its modules: a module imports
@@ -221,7 +223,8 @@ LAYERS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "features", "encodings", "group_features", "augmentation", "reduction",
         "graphical_models", "bayesian_network", "interactions", "search",
         "search_comparisons", "branch", "fit_numbers", "moves", "halving", "outliers", "drift",
-        "understanding", "conformal", "error_costs", "raw_statistics", "capability",
+        "understanding", "conformal", "error_costs", "raw_statistics", "performance_log",
+        "capability",
         "best_level", "survival", "text_features", "locations", "forecasting", "designs",
         "segments_detectable", "segments_best_level", "segments_survival",
         "shuffle_test", "target_gate", "screens", "predictor_record",
@@ -268,7 +271,7 @@ LAYERS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "report_explore_control_charts", "report_explore_distributions",
         "report_explore_drift", "report_explore_features", "report_explore_grid",
         "report_explore_models", "report_explore_node_gains", "report_explore_opening",
-        "report_explore_pruning",
+        "report_explore_performance", "report_explore_pruning",
         "report_explore_read", "report_explore_segments", "report_explore_shared",
         "report_experiment", "report_experiment_checks", "report_forecast", "report_library",
         "report_prepare_shared",

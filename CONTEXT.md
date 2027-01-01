@@ -690,6 +690,20 @@ prediction interval, have no number and aren't in it. A fit that the run's model
 longer use since a change of the run no longer **stands**, and the Register says so.
 _Avoid_: model list, model index
 
+**Performance log**:
+Every model of an explore run side by side, in the Data packet's `performance-log.csv`: a row for
+each fit and each set of fits, on each part of the Split it was scored on, with its measures, its
+gain over the baseline and over the all-rows model, and its signal recovered. It is made from the
+Run log, and it chooses no model.
+_Avoid_: results table, model log
+
+**Signal recovered**:
+How much of the predictable part of a Target a model predicts. No model can predict the noise, so 100% is
+the truth and not a perfect score. Where the truth is known, as on a made table, it is measured.
+On a user's data it is an estimate, given two ways: the **share of the best found**, an "at most",
+and the **share of the ceiling**, a range, only where enough rows repeat the same Predictor values.
+_Avoid_: explained signal
+
 **All-rows model**:
 The model that a Target's first Branch, every row, ends with. Where the rows are split by a category,
 it reads that category too, and each category's own model is compared with it on the same rows.
@@ -873,8 +887,8 @@ The record of how long each step of a run took, when it started and ended, the m
 and the work it did, beside each method's stated cost. It keeps every sitting's lines, and a
 long step's lines for each Target, model fit and search stage, each written as it ends. It
 also records Report coverage, size, Artifact reuse and generation cost. It holds nothing that
-identifies the computer.
-_Avoid_: performance log, timings, benchmark
+identifies the computer. How well the models did is in the Performance log.
+_Avoid_: timings, benchmark
 
 **Progress line**:
 One line a run prints while it works: the time, the step, the Target and how far along, such

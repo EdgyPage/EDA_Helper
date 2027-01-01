@@ -88,17 +88,21 @@ class Confirmed:
         return artifact.data
 
 
-@pytest.fixture(scope="module")
-def confirmed(tmp_path_factory: pytest.TempPathFactory) -> Confirmed:
-    """The run. No test changes it."""
-    inputs = move_study(tmp_path_factory.mktemp("confirmed"), target_type="boolean",
-                        models=("logit", "shallow_tree"))
+def confirmed_in(folder: Path) -> Confirmed:
+    """The run, of a Study made in `folder`."""
+    inputs = move_study(folder, target_type="boolean", models=("logit", "shallow_tree"))
     inputs.run_file["suite"]["add"] = []
     costs = {actual: COSTS[actual] for actual in ("yes", "no")}
     inputs.run_file["objective"]["costs"] = {"value": costs, "units": COSTS["units"]}
     results = through_confirmation(inputs)
     return Confirmed(results=results, rows=[
         *results["models"].log_rows, *results["confirmation"].log_rows])
+
+
+@pytest.fixture(scope="module")
+def confirmed(tmp_path_factory: pytest.TempPathFactory) -> Confirmed:
+    """The run. No test changes it."""
+    return confirmed_in(tmp_path_factory.mktemp("confirmed"))
 
 
 @pytest.fixture(scope="module")
