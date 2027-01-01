@@ -2,7 +2,7 @@
 
 Type: task
 Status: open
-Blocked by: 09, 13, 41, 46, 53, 58, 59, 60
+Blocked by: 09, 13, 41, 46, 53, 59, 60
 
 Design decisions · [D39](../decisions.md#d39---q4), [D41](../decisions.md#d41---q6)
 
@@ -58,5 +58,6 @@ A new module beside `segments.py`, `steps_explore_search.py`, `run_log/actions.p
 - 2026-12-30, by [D67](../decisions.md#d67---effects-and-splits-each-get-their-own-way-at-a-level-provisional): the order of effects and splits at a level waits on 53's three orders. Whichever is taken, keep a part's search by its rows and the effects already applied, as a set, for the length of one Target's search, and say in the Run log where a kept one was used.
 - 2026-12-30, by [D71](../decisions.md#d71---steps-that-come-to-the-same-are-never-made-twice): a made column's key is its values on a standard scale with a fixed sign, compared within a tolerance, and its name is the agreed form of [research 06](../research/06-dynamic-programming-search.md#3-steps-that-commute-on-combined-transforms). Test each rule there on made rows, equal pairs and pairs that only look equal. The Run log says how many offers met one already made.
 - 2026-12-31, by [D76](../decisions.md#d76---the-search-is-built-from-53s): the notes above on D67, D68, D69 and D70 are answered and no longer asked for: no cache, no second way, no likeness. D66 and D71 stand.
-- 2026-12-31, by [D78](../decisions.md#d78---power-stops-the-search): a stop for want of power is built here as a toggle, by the steps [58](58-power-as-a-stop-condition.md) comes to.
-- 2026-12-31, by the user's decision in [D78](../decisions.md#d78---power-stops-the-search), the power rule is at the final check only: nothing of it is built here. No step and no split is stopped for want of power, so the comment above no longer holds.
+- 2026-12-31, by the user's decision in [D78](../decisions.md#d78---power-is-asked-once-at-the-final-check), the power rule is at the final check only: nothing of it is built here. No step and no split is stopped for want of power.
+
+- 2027-01-01, from 58, **to look into before this is built:** with a yes in 2%, 53's search recovers 84.6 at 20,000 rows and 90.4 on the same plans at 10,000, another draw. Two tables whose meter fails carry most of it: the rival without the column is served at 10,000 rows and not at 20,000. 25 tables don't show the difference to be real. 53's two counts (40 and 20 of the rarer outcome) stay: power doesn't stand in for them.

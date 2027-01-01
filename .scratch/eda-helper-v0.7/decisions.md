@@ -723,11 +723,11 @@ The user, 2026-12-31: "I'll have to think about the small model issue seeing as 
 - **What that doesn't show:** there the two models were fixed beforehand. In a search Training chose the step, so its rows may judge it only if the choice is made again without them.
 - [59](issues/59-what-judges-a-small-table.md) measures it inside 53's search. **The choice stays the user's,** and 14 and 15 wait for it. Confirmation is left alone whatever is chosen.
 
-## D78 - Power stops the search
+## D78 - Power is asked once, at the final check
 
 The user, 2026-12-31, in the research session: "Is Power used at all as a termination condition? If we don't have enough power, cut the node? We can accept this as a limitation of the data instead of our design if we can show the program works better with more data." Then: "go ahead and measure the power rule as a stop condition as a ticket. I want that to be default behavior", and "Make it a toggle flag."
 
-- **[58](issues/58-power-as-a-stop-condition.md) measures it,** on and off over the same tables. It is a toggle, on by default. 14 and 15 wait for it.
+- **[58](issues/58-power-as-a-stop-condition.md) measures it,** on and off over the same tables. It is a toggle, on by default. 15 builds it.
 - **On by default was said before the first result:** at 5,000 rows it costs 0.7 points at a level of a half, and 5.0 at 80%. The user confirms or changes the default and the level once 10,000 and 20,000 rows are in.
 - **A loss on small tables is accepted** as the data's limit ("That's fine if the power rule does that"). The loss at 5,000 rows is not covered by that.
 - **20,000 rows are allowed for this ticket** ("Make a 20k row as well"), past the map's limit of about 10,000.
@@ -735,3 +735,5 @@ The user, 2026-12-31, in the research session: "Is Power used at all as a termin
 - **Decided the same night, at the final check only.** Asked whether to build the rule there and on by default, or to drop it, the user said: "Yes, final check only". The search is 53's, unchanged: no step and no split is stopped for want of power. Once, at the end, a model stands in place of the average only if the table had the level's chance of confirming it on Validation. Otherwise the average is served, and the Report says the rows are too few and about how many it would take. One switch turns it off.
 - **Why, and what it costs,** the figures computed again by the maintainer: with nothing planted, a model is served on 1 table of 312 in place of 17. Recovery isn't raised: on 01's plans -0.4 (-1.4 to +0.4, 184 tables), so that mark was not met. With a true plain line a model is served on 255 of 288 in place of 265. Asked of steps and splits too, the rule loses 3.0 there (-4.8 to -1.4), so that form is not built.
 - **The level is 80%,** chosen by the user the same night with the two side by side ("80%"). Neither is shown to recover more than the other. Only 80% stops a model far worse than the average.
+
+- **Measured whole,** 2027-01-01: at 2,500, 5,000, 10,000 and 20,000 rows the final check at 80% changed no table of 400, and it costs no computing. 58 is done, and its steps are 15's.

@@ -19,7 +19,7 @@ can be made again without the Toolbox, and new rows go to the model shown to ser
 
 - **Nothing is built until 0.6 is merged and CI passes on dev** (D01). Tickets that only measure can start sooner on the
   user's word: 53 and 34 now. Each checks its claims about the code against current `dev`, and says which commit.
-- **The search is built from 53's** ([D76](decisions.md#d76---the-search-is-built-from-53s)), since 2026-12-31. 14 and 15 wait for what judges a small table ([D77](decisions.md#d77---what-judges-a-small-table)) and for the stop where rows are too few ([D78](decisions.md#d78---power-stops-the-search)). The user chooses both.
+- **The search is built from 53's** ([D76](decisions.md#d76---the-search-is-built-from-53s)), since 2026-12-31. 14 and 15 wait for what judges a small table ([D77](decisions.md#d77---what-judges-a-small-table)), which the user chooses. 15 also asks once whether the rows are enough ([D78](decisions.md#d78---power-is-asked-once-at-the-final-check)).
 - **Measured before built.** Rules and limits are written in the ticket before its main run. The research so far is small probes
   outside the Toolbox. Papers it marks as abstract or part are opened before a ticket rests on them.
 - **Learned on Training, chosen on Validation, checked once on Confirmation.** Breaks, Segments and routes included.
@@ -99,7 +99,7 @@ flowchart TD
 
 ## The build
 
-**60 tickets:** 22 done, eight to measure, 17 to build, ten for after, three for 0.8. In this order:
+**60 tickets:** 23 done, seven to measure, 17 to build, ten for after, three for 0.8. In this order:
 
 | Work | Tickets | Purpose |
 |---|---|---|
