@@ -123,6 +123,13 @@ any item is open.
 - [x] D105 | 3750742 | standing-docs | `docs/main-readme.md` line 978 says to run `python replay/order_value-ols-full.py`, and line 950 `python predict/order_value-gradient_boosting-searched-1-predict.py ...`. An explore run now names its scripts by the Model number (`model-7.py`, `model-7-predict.py`; `run_log.log.numbered_name_of`), so neither file exists. Use numbered names and say where the number is read. - closed by 0dffe6d
 - [x] D106 | 3750742 | copilot | `copilot/34-a-replay-script.md` (lines 14, 19, 68) gives explore's Replay script as `packet/replay/<identifier>.py` and says to run `python replay/late-logit-full.py`; `copilot/35-a-predicting-script.md` (lines 9, 11, 36, 66, 78) gives `predict/<identifier>-predict.py`. Both are now named `model-<number>`, so a person following Copilot runs a file that isn't there. Ticket 20's Comments name files 02, 15 and 28, not these two. - closed by 0dffe6d
 - [x] D107 | e7abc5d | standing-docs | `docs/main-readme.md` lines 988 to 996 say the page How this run decided shows the Run log, one row for each decision, with "the whole log" under the picks, and that "The same log is in `packet/run-log.csv`". The page now leaves out the search's steps (and each `model_tried` row, since 3750742), which `run-log.csv` holds (`report_decided.how_this_run_decided`). Say the CSV holds more rows than the page. - closed by 0dffe6d
+- [x] D108 | 3458666 | statistics-guide | `docs/guide/freedman-diaconis-bins.md` lines 21 and 22 say prepare's transform step is "the step that proposes transforms for number columns". Prepare proposes no power transform now; say it is the step that shows each number column's shape. - fixed by 9bfc23f
+- [x] D109 | 3458666 | statistics-guide | `docs/guide/combination-predictors.md` lines 68 and 69 say a ratio's skew "may then lead to a transform Proposal of its own, made from the new column alone". Prepare makes a transform's Proposal only where the Run file already holds a Decision on it. - fixed by 9bfc23f
+- [x] D110 | 2e2bfeb | statistics-guide | `docs/guide/search-budget.md` line 52 says of the category searches "No run makes these searches yet, so this is only a cost to know". An explore run makes them for the column `suite.routing` names. - fixed by 9bfc23f
+- [x] D111 | bb08930 | glossary | `CONTEXT.md` has **Zero flag** but no word for the median flag or for the flags that count only together, both new in CHANGES.md, the guide, `suite.pin` and the code. Add them beside **Zero flag** (line 440). - fixed by 9bfc23f
+- [x] D112 | 0ecdbe0 | docstring | `eda_helper/report_explore_segments.py` lines 261 to 263 say "A shared gap gives a Lead when every model with a Segment table misses by measurably more in the Segment than overall." For a yes/no Target the large misses the model's own chances expect are now taken off first, so missing by more is not enough. - fixed by 9bfc23f
+- [x] D113 | 0ecdbe0 | glossary | `CONTEXT.md` line 147, **Lead**, says all models with Segment tables "miss by measurably more there than overall". For a yes/no Target they must miss by more than their own chances would give. - fixed by 9bfc23f
+- [x] D114 | 0ecdbe0 | copilot | `copilot/15-a-lead.md`, the **Lead** term (lines 18 and 19), says a shared gap is where all models with Segment tables "miss by measurably more than overall". For a yes/no Target they must miss by more than their own chances would give. - fixed by 9bfc23f
 
 ## Reviewed commits
 
@@ -1204,3 +1211,18 @@ any item is open.
 - 3e589ce: clean
 - 4b2683f: clean
 - 0dffe6d: clean
+- 3458666: D108, D109
+- e1c535e: clean
+- 2e2bfeb: D110
+- 2513f37: clean
+- 3baebec: clean
+- 841e230: clean
+- d282628: clean
+- c8dcd2d: clean
+- 0ecdbe0: D112, D113, D114
+- 77e0efd: clean
+- bb08930: D111
+- d63c92b: clean
+- b6faf91: clean
+- c2fa46b: clean
+- 5d19790: clean
