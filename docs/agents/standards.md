@@ -571,6 +571,18 @@ it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 | Writing each Target's picks to the log | `steps_explore_run_log_search.log_picks` (moved by 0.7's 13) (0.7's 13) |
 | Writing a split to the log | `steps_explore_run_log_search.log_split` (0.7's 13) |
 | The raw statistics of a category's own fits, on its rows alone | `steps_explore_model_statistics.add_category_statistics` (0.7's 13 and 31) |
+| What a flag of a number column is, at zero, its median or any cut, and as a model reads it | `features.number_flag_of`, `features.flag_read_of` (0.7's 08) |
+| Where a number column is cut for its median flag, and whether a flag has enough rows a side | `features.median_cut_of`, `moves.has_both_sides` (0.7's 08) |
+| Two or three flags that count only together, and the category they make | `features.flags_together_of`, `features.flag_cells_of` (0.7's 08) |
+| What a flag says, in words, for the log and the Report | `features.flag_text_of` (0.7's 08) |
+| What each Predictor alone leaves unsaid of a Target | `interactions.missed_by_each_alone_of` (0.7's 08) |
+| Every flag a search offered, from its record | `moves.flags_made_by` (0.7's 08) |
+| Adding flags to the rows a model reads, for the search, a Model card and a later step | `model_cards.with_flags` (0.7's 08) |
+| Whether a Clean dataset's column is typed yes/no | `suite_transforms.is_yes_no_column` (0.7's 08) |
+| Every model's measures, gains and signal recovered, from a run's log | `performance_log.log_of` (0.7's 45) |
+| How much of a known truth a model caught | `performance_log.caught_of` (0.7's 45) |
+| The share of the ceiling, from rows that repeat their Predictor values | `performance_log.ceilings_of` (0.7's 45) |
+| Each row's squared miss, of a number or of chances | `raw_statistics.squared_misses_of` (0.7's 45) |
 
 A new recurring task gets a row here and its function in the Toolbox, in the same change.
 Before writing a helper, look here: "use the table's function" is a finding.
