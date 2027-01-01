@@ -14,6 +14,16 @@ gains nothing, so recommendations 1 and 3 are withdrawn (11.1, 12). A search bui
 run on tables it had never seen, with its marks written first. **It isn't the search to build:** it holds its false finds and is level
 with 53's search on 46's plans, and it is worse on ticket 01's plans and on real tables (13). What follows is as it was first written.
 
+**And since then** (section 14, 2026-12-31 and 2027-01-01): three measurements for the build, each with its marks written
+first, add nothing to 53's search. Its false finds where rows share a Unit need nothing of this ticket's (14.1). Judging
+each step by folds gains 7 points where rows are few and is not shown to match at 5,000 rows, so the judge stays (14.2).
+This ticket's joined columns as one move gain a point and a half on the hard plans and are a little worse on the plainer
+ones, so they are left out (14.3). The user asked for two more. The same tables at more rows recover 36 to 47 at 600 rows
+and 96 to 97 at 10,000 (14.4). Power as a stop lowers recovery when it stops steps and splits; asked once, at the final
+check, it cuts the models served on empty tables and changes nothing from 2,500 rows up. **The user chose the final check,
+on by default, at 80%** (14.5). 53's search with that check passed the gate on new tables and on the seven real ones
+(14.6).
+
 The design is sound as a way to **reuse work**, and it is not a way to **skip work**. Three things decide whether it comes out right.
 
 1. **Keep evidence in the cache, and never a verdict.** A fit, a trigger's chance and the splits the residuals name depend only on the
@@ -92,7 +102,7 @@ exponentially **[paper]**.
 | Fewer rows never cost more (so a part's best is a floor for a larger set's) | Holds, if no fewest-rows rule is broken **[derived]** | **Fails**: fewer Training rows change the model, and Validation can go either way | None for choosing |
 | k rows differ, so the answers differ by at most k x the most a row can cost | Holds only if forecasts are clipped to the range of the Target; then a row costs at most about (range)² **[derived]** | Fails | None: a range of 6 standard deviations makes one row worth 36 units, and a split is taken for a gain of 10 to 50 |
 | Rows with the same Predictors can't be told apart (pure error) | Holds for any model: the loss is at least the spread within such rows | Holds, on Validation rows | A stop: nothing more can be found in a branch already at its pure error. Only with repeated rows, as 45's ceiling |
-| Two levels at once from sums over pairs | Holds for sums | The sums of Validation rows give its loss too | **Yes**: see 4 and ticket 58 |
+| Two levels at once from sums over pairs | Holds for sums | The sums of Validation rows give its loss too | **Yes**: see 4 and draft 58 |
 | k-means bound (OSRT) | Constant leaves only | No | None |
 
 **So, plainly: no bound from this literature allows a Segment to be passed over because it is like another.** The reason is not that
@@ -229,7 +239,7 @@ So there are three cases, and one cheap test tells them apart: fit the best few 
 solve each. *They add:* take a fixed order and keep one entry. *Less than the sum:* they stand in for each other; either will do, and
 the Report should say that the other was as good. *More than the sum:* this is where one order stops early, and the only place where
 keeping both ways is worth its fits. The last row is not an order at all: no sequence of single offers finds it, and it needs a move
-that looks at two columns at once (53's flags, and ticket 58).
+that looks at two columns at once (53's flags, and draft 58).
 
 **How to find the fruitful order.** Not by a beam: two splits a branch lost 0.2 points for twice the fits **[theirs: 41]**. Not by
 best-first with a bound: there is none (2). A fixed order (effects until nothing more is asked, then a split) with a second way only
@@ -1457,6 +1467,774 @@ work leaves four things that hold: a way of gating that keeps false finds near 1
 made column that 53's search should gain; a measurement of where no search can reach your bar and why; and a confirming
 run, with its marks written first, that the next search can be put through.
 
+## 14. Three measurements for the build: Units, what judges a step, and joined columns as one move
+
+The planning session, for the user, 2026-12-31: ticket 53's search is the base of the build, and three measurements decide
+how the search tickets are written. Each has its marks committed before its main run and runs on seeds no run had used.
+53's scripts are read in place at `5eba0326` and changed nowhere. The scripts are in `06-scripts/`, the results under
+`06-search/`.
+
+Two more are here that the user asked for in this session, after those three were set: the same table at more rows
+(14.4) and power as a stop condition (14.5). The last is the gate the planning session asked for at the end (14.6).
+
+### 14.1 Ticket 53's false finds where rows share a Unit [here]
+
+53 measured its false finds on 600 empty tables with one row a Unit. This ticket's own search failed where rows share a
+Unit (18 of 75) until every gate read its noise a Unit at a time, so 53's was put to the same tables. Marks:
+`06-scripts/units53-marks.md`, committed at `0fbe329e` before the run. 1,808 tables of two makers (ticket 01's
+generator, as 53 made its own empty tables, from the first seed 5662; and `06-search/empty.py`, from table 10,000 on),
+a quarter each with a number, a yes in 50%, in 10% and in 2%, one block in six with 5,000 rows and the rest 1,200.
+With four rows a Unit, 01's generator shares the columns that belong to a Unit, about half of the other numbers and three
+tenths of the noise; mine shares every Predictor and the same three tenths. `units53.py`, 1.5 CPU seconds a table.
+
+| Four rows a Unit | Tables | Something beyond a line | With a line counted | The mark of 5%, whole interval |
+|---|---|---|---|---|
+| 01's maker, nothing planted | 300 | 4 (1.3%, at most 3.4%) | 24 (8.0%, 5.2 to 11.7) | **Met** beyond a line; **missed** with a line counted |
+| 01's maker, plain lines | 300 | 9 (3.0%, at most 5.6%) | | **Not shown:** the interval crosses 5% |
+| This ticket's maker, nothing planted | 300 | 7 (2.3%, at most 4.7%) | 19 (6.3%, 3.9 to 9.7) | **Met** beyond a line; **not shown** with a line counted |
+| This ticket's maker, plain lines | 300 | 17 (5.7%, 3.3 to 8.9) | | **Missed** |
+
+| One row a Unit, set beside | Tables | Something beyond a line | With a line counted |
+|---|---|---|---|
+| 01's maker, nothing planted | 152 | 2 (1.3%, at most 4.7%) | 8 (5.3%, 2.3 to 10.1) |
+| 01's maker, plain lines | 152 | 5 (3.3%, at most 7.5%) | |
+| This ticket's maker, nothing planted | 152 | 4 (2.6%, at most 6.6%) | 10 (6.6%, 3.2 to 11.8) |
+| This ticket's maker, plain lines | 152 | 2 (1.3%, at most 4.7%) | |
+
+- **In an empty table Units change nothing beyond a line:** 11 of 600 with four rows a Unit, 6 of 304 with one.
+- **Where only plain lines count, this ticket's maker brings more with it:** 17 of 300 against 2 of 152. The 17 are 7
+  joined columns, 6 shapes, 3 splits and 1 set of slopes that vary; with one row a Unit there was no joined column and no
+  shape. On 01's maker, which shares half of its numbers, it is 9 of 300 against 5 of 152. A yes in 10% at 1,200 rows
+  is the worst cell on both (5 of 63 and 7 of 63).
+- **A line counted rises on both makers,** and most of the rise is one thing: the plain reference (every column as a
+  line, held back a little) served in place of the average. 26 of 600 empty tables with four rows a Unit, 7 of 304
+  with one.
+
+**No gate reads its rows as apart.** Two checks on development tables, since the marks said to find the gate that does:
+
+1. *The last look* (`ridge_null.py`, 01's maker, nothing planted, 1,200 rows, 300 tables a cell). The plain reference
+   replaces the average where it is over 1 standard error better on Validation. That error is read a Unit at a time
+   already. With one row a Unit it passes in 1.7% of tables for a number and 1.7% for a yes in 50%; with four, in 3.3%
+   and 4.0%. Had it been read by row, it would pass in 5.3% and 4.7%. The statistic's middle is 1 standard error below
+   0 either way; with a quarter as many Units in Validation its spread is a little wider (1.02 to 1.04 against 0.95 to
+   1.02), and a bar of 1 lets twice as many over.
+2. *Each gate's offers* (`gates53.py`, this ticket's maker, plain lines, 1,200 rows, a number and a yes in 10%, 300
+   tables a setting), before Validation is asked anything:
+
+   | Gate, and its level | Four rows a Unit | One row a Unit |
+   |---|---|---|
+   | 03's search finds a shape, 5% | 7.0% (4.4 to 10.5) | 3.0% (1.4 to 5.6) |
+   | That shape is kept by Validation | 1.3% | 0.3% |
+   | The joined columns' gate opens, 3% | 2.7% (1.2 to 5.2) | 1.3% (0.4 to 3.4) |
+   | A split is offered (its trigger's level is 20%) | 22.7% | 16.3% |
+   | Flags together are offered, 3% | 0 | 0 |
+
+   No gate offers more than its level says. Each reaches its level with four rows a Unit, where with one row it stays
+   well under. (In the code, the shape search and the joined columns' gate add their scores up a Unit at a time and draw
+   their signs by Unit, and the flags' score is spread by Unit.)
+
+**What that says.** 53's gates are liberal by design (5%, 3%, 3% and 20%), and Validation refuses most of what they
+offer. Under 5% over the whole table is what comes of gates that sit under their levels and a Validation part with
+many Units. Where rows share a Unit both give way a little, and the sum crosses 5%. **So `fits.Left.sure` has nothing
+to replace, and isn't carried over.** What can mend it is what judges a step (14.2 runs empty tables with four rows a
+Unit under each judge), or one level shared among the gates as section 9.4 has it, or a higher bar for the plain
+reference at the last look. The first is measured next; the other two are named for tickets 14 and 15 and not tried.
+
+*What weakens this.* The two checks of the cause are on development tables, 300 a setting, and say which gates offer
+more, not why a gate sits under its level with one row a Unit. The reference served is "a line counted" by 53's own
+definition; it claims no shape, joined column or Segment.
+
+### 14.2 What judges a step [here]
+
+In 53's search one Validation part, three tenths as many rows as Training, reads every step, and reads the last look
+too: the search's own model must beat the average and the plain reference there, or one of those is served in its
+place. Four other judges were put where that one is, in 53's search as taken and with nothing else changed
+(`judges53.py`). Marks: `judges53-marks.md`, committed at `3d6c2957` before the run, with a cut at 5,000 rows added at
+`96891039` before any 5,000-row table was made. First seed 5661; the empty tables from 5665 and from table 30,000.
+
+| | Judge | What reads a step | What is fitted, and what the last look reads |
+|---|---|---|---|
+| a | As taken | Validation | Fitted on Training; the last look reads Validation |
+| b | Folds, the step chosen again | Training and Validation as one table, in five folds of whole Units. Each fold's search chooses its own column, form and place on four fifths of the rows, and the step is judged on the forecasts of the fifth it never read | Fitted on every row; the last look reads the same forecasts, over every row |
+| c | Folds, the choice held | The same folds, but the step is chosen once on every row and only fitted again in each fold | As b |
+| d | Folds for the steps | Five folds of Training, as b; Validation is unread until the last look | As a |
+| e | d, fitted again | As d | d's model fitted again on Training and Validation |
+
+*Check.* With no folds, my walk of 53's search gives 53's own answer on 54 of 54 tables of the main run.
+
+**Planted tables at 600 and 1,200 rows.** Ticket 46's 25 planted plans and ticket 01's 23, one table a plan, the four
+Targets: 382 tables that count (2 of 46's left out, the fitted truth itself under 50). Each difference is from a, paired
+by table.
+
+| Rows | Tables | a | b | c | d | e |
+|---|---|---|---|---|---|---|
+| 600 | 190 | 45.4 | +7.4 (+3.3 to +12.2), **exceeds** | +11.3 (+7.3 to +15.8) | -0.1 (-1.4 to +0.9) | +2.2 (+0.2 to +4.7) |
+| 1,200 | 192 | 67.6 | +6.6 (+3.6 to +9.8), **exceeds** | +6.8 (+3.8 to +9.9) | +0.2 (-1.9 to +2.6) | +1.0 (-1.1 to +3.4) |
+| Both | 382 | 56.6 | **+7.0 (+4.4 to +9.8), exceeds** | +9.0 (+6.5 to +11.8) | +0.0 (-1.2 to +1.3), not shown | +1.6 (+0.0 to +3.2) |
+| Ticket 46's alone | 198 | 58.0 | +6.2 (+2.1 to +10.7) | +7.5 (+3.9 to +11.9) | +0.2 (-1.8 to +2.5) | +1.3 (-0.6 to +3.7) |
+| Ticket 01's alone | 184 | 55.0 | +7.8 (+4.9 to +11.4) | +10.6 (+7.4 to +14.4) | -0.1 (-1.5 to +1.0) | +1.8 (-0.4 to +4.4) |
+
+- **By Target, b's gain is in the yes-or-no Targets:** a yes in 50% +8.3 (+4.4 to +13.2), in 10% +8.1 (+4.1 to
+  +12.4), in 2% +8.5 (+1.8 to +17.0); a number +3.1 (-1.7 to +7.6), not shown. On 46's tables with a number at 600
+  rows b was 6.5 lower (-21.3 to +3.7), not shown either way.
+- **By family of 46's,** b leads most on parity, +18.0 (+4.5 to +37.5), and is behind on several at once, -2.4 (-8.7
+  to +3.4). Of 46's 198 tables, 44 reach 95% of the fitted truth under a, 53 under b, 55 under c, 47 under d.
+- **b exceeds d,** +7.0 (+4.4 to +9.7), and e, +5.4 (+3.0 to +8.0).
+
+**Empty tables.** 600 of both makers of 14.1, half with four rows a Unit, half at 600 rows and half at 1,200. One
+fit of a fold's own failed under b, and that table is left out for every judge, which leaves 311 with nothing planted
+and 288 with plain lines.
+
+| | Tables | a | b | c | d |
+|---|---|---|---|---|---|
+| Nothing planted: something beyond a line | 311 | 2 (0.6%, at most 2.3%) | 4 (1.3%, at most 3.3%) | 30 (9.6%, at most 13.5%) | 1 (0.3%, at most 1.8%) |
+| Nothing planted: with a line counted | 311 | 17 (5.5%, at most 8.6%) | 8 (2.6%, at most 5.0%) | 38 (12.2%, at most 16.4%) | 16 (5.1%, at most 8.2%) |
+| Plain lines: something beyond a line | 288 | 10 (3.5%, at most 6.3%) | 5 (1.7%, at most 4.0%) | 34 (11.8%, at most 16.1%) | 6 (2.1%, at most 4.5%) |
+| The last of those, four rows a Unit | 144 | 8 (5.6%, at most 10.7%) | 4 (2.8%, at most 7.0%) | 20 (13.9%, at most 20.6%) | 6 (4.2%, at most 8.8%) |
+
+- **b meets the mark of 5% in both, and finds less than a where a line is counted.** That is what 14.1 left open:
+  with a line counted, a served something on 17 of the empty tables and b on 8.
+- **c is the trap, and this is its cost:** 2.0 more recovered than b (+0.7 to +3.5), for one empty table in ten
+  served with a shape, a joined column or a Segment. A step chosen on every row and then judged on those rows passes
+  too often, however the fits are folded.
+
+**Where b's gain comes from.** Three things differ between a and b, and d and e take them apart:
+
+1. *Each step judged on more rows:* d reads each step on the forecasts of 1,200 Training rows where a reads 360
+   Validation rows, and gains nothing, +0.0 (-1.2 to +1.3).
+2. *The served model fitted on a third more rows:* e less d is +1.5 (+0.8 to +2.7).
+3. *The last look, and the pruning, read on every row:* what is left, b less e, is +5.4 (+3.0 to +8.0).
+
+What is served says the same. Of 200 tables at 600 rows a served the average or the plain reference on 46, d on 48 and
+b on 27; at 1,200 rows 19, 20 and 11. About half of b's gain at 600 rows, and a quarter at 1,200, is on the tables
+where a fell back to one of those. **So part of what a small Validation part costs is the last look:** a model the
+search built is sent back for the average on too few rows to tell. It is not all of it, and d doesn't show that the
+steps are judged well enough: each of d's folds searches on a fifth fewer Training rows than a does, which can undo
+what reading on more rows brings. The row-count trace (14.4) adds real Validation rows to the same tables, and at 1,200
+Training rows that gains 6.7 on the 89 tables where no default was served.
+
+**The meter that fails.** Three of 46's plans have a meter that stops reading: never, from Validation on, or only on
+fresh rows; 8 tables each.
+
+| The meter fails | a | b | c | d |
+|---|---|---|---|---|
+| Never | 80.9 | +6.4 (-1.4 to +19.9) | +7.3 (-0.1 to +20.4) | +0.1 (-0.7 to +1.0) |
+| From Validation on | 60.9 | -1.3 (-7.9 to +5.6) | -4.7 (-12.9 to +3.7) | -0.0 (-0.0 to +0.0) |
+| Only on fresh rows | -31.4 | +30.7 (-33.2 to +90.7) | +41.0 (+8.6 to +84.2) | +12.8 (-25.3 to +63.7) |
+
+Nothing is shown on eight tables. b and c fold the later rows in with the earlier ones, so a column that changes from
+Validation on is no longer met as a change, and both are a little behind a there. d keeps Validation as the later part
+and does exactly as a does. Where Validation is later in time than Training, b gives that up; where it is a random part
+of the rows, there is nothing to give up.
+
+**Cost.** CPU seconds a table at 600 and 1,200 rows: a 2.4 and 4.6; b 8.9 and 18.8 (3.8 and 4.1 times a); c 4.9 and
+8.3; d 7.3 and 14.8 (3.1 and 3.2 times).
+
+**At 5,000 rows.** Ticket 46's 27 open plans, the four Targets, under a and b: 100 planted tables that count and 8
+lookalikes. d and e were cut before any of these was made, since neither could be taken any more.
+
+| b less a, paired by table | Tables | a | b less a |
+|---|---|---|---|
+| Every planted table | 100 | 90.1 | -1.2 (-5.9 to +2.6): **not shown to match** |
+| A number | 25 | 94.0 | +2.1 (-0.0 to +5.9) |
+| A yes in 50% | 25 | 96.4 | -6.3 (-19.3 to +0.6) |
+| A yes in 10% | 25 | 88.4 | +2.5 (-0.7 to +7.0) |
+| A yes in 2% | 25 | 81.7 | -3.1 (-15.2 to +5.4) |
+| The meter that fails, its three plans | 12 | 71.7 | -20.7 (-56.4 to +9.9) |
+| Every other family | 88 | 92.6 | +1.5 (+0.5 to +2.5) |
+
+- **The mark is not met.** b had to at least match a here, which is an interval wholly above -0.5, and this one reaches
+  -5.9.
+- **On 88 of the 100 tables b is ahead,** by a point and a half, most with a yes in 2% (+4.1, +0.7 to +8.0). At the bar,
+  64 tables under b and 62 under a.
+- **The whole shortfall is the meter that fails,** and within it four tables. Where it fails only on fresh rows: -159.5
+  with a yes in 50% and -125.5 with a yes in 2%. Where it fails from Validation on: -37.9 and -14.1. Two go the other
+  way, +45.5 and +46.2.
+- **Where the meter fails only on fresh rows no judge can see it.** The rows a judge reads are those of the plan where it
+  never fails, and there b is level with a, -1.7 (-4.2 to +0.7). What differs is how far the model that was served
+  leans on the meter. At 600 and 1,200 rows the same plan went the other way, +30.7 for b. So these tables don't show
+  b to be worse where a meter fails. They do keep it from being shown to match.
+- **This set of tables could not have shown b to match unless b were far ahead.** The paired differences spread by 22
+  points a table: 62 on the meter's plans and 5 on the rest. An interval of a point and a half either way would take
+  about 850 tables laid out like these, and 43 without the meter's plans.
+- **Cost:** 16.7 CPU seconds a table under a and 70.0 under b, 4.2 times.
+
+**Where this stands: no judge is taken in place of a.** c is never taken. d cannot be: it doesn't exceed a. e goes only
+with d. b met two of its three marks, exceeding a where rows are few (+7.0, +4.4 to +9.8) with false finds inside the
+limit, and did not meet the third. The marks said beforehand that then the judge stays as it is, and that is the
+verdict: **leave**.
+
+**What the verdict leaves open, for the user, whose choice D77 says this is.**
+
+- *The gain where rows are few is the largest this research found for small tables,* and it is real: 382 tables, both
+  tickets' plans, every yes-or-no Target.
+- *The mark failed on tables that say little about the judge.* A test that could settle b at 5,000 rows would be a new
+  one, on new seeds, with the plan where the meter fails only on fresh rows shown apart and not counted: about 100
+  tables and three hours of one process. It would be a second try at a mark that failed, so it is the user's to ask
+  for, and I have not run it.
+- *What b changes beyond the score:* Training and Validation are read as one table in folds, so nothing is held out of
+  the search but Confirmation; where Validation is the later part of the rows, that order is given up; and it takes
+  about four times the CPU.
+- *Not measured:* b with the final check for want of rows (14.5), which reads Training's gain against the rows of
+  Validation. Under b there is no Validation part, and the check would have to be written again for folds.
+
+### 14.3 Joined columns as one move [here]
+
+Section 13 found that this ticket's search led 53's on unseen tables only where a made column is the answer. So its
+joined columns were carried into 53's search as one move (`deeper53.py`): in every round where 53's search asks its own
+list for a joined column, the move may add the best column of each depth of its own menu, with the chance counted over
+the menu at that depth and a column offered only where it is worth more than every simpler reading of the same numbers.
+Nothing else of this ticket's search is carried over. Marks: `deeper53-marks.md`, committed at `c30b010f` before the
+run, with the judge named in them before it started (`e63530ce`): a, 53's own, which is what 14.2 came to. The final
+check of 14.5 is not in it: the move is measured in 53's search as taken, as 53 measured its own moves. First seed
+5663; the empty tables from 5666 and from table 40,000. None of these tables had been made before.
+
+*A fault, mended before any result was read.* 25 tables into the run the search with the move failed on one: in one
+part of a split two columns of the design repeated each other exactly, with values in the millions, and the move's fit
+had no answer. The move now puts such a design on its own scales. Ten tables that had run come out the same with the
+mend, to the last figure, and the run was started again from its first table. In the run one table needed it.
+
+| With the move less without, paired by table | Tables | Without | With less without |
+|---|---|---|---|
+| Ticket 46's rate and product families | 72 | 74.7 | +1.7 (+0.8 to +2.8): **exceeds** |
+| Ticket 46's other families | 218 | 76.0 | +1.5 (+0.4 to +3.2) |
+| Ticket 46's plans, all | 290 | 75.7 | +1.6 (+0.7 to +2.8) |
+| The same without the meter that fails | 254 | | +0.9 (+0.5 to +1.4) |
+| Ticket 01's plans | 138 | 75.1 | -0.12 (-0.28 to -0.02): **worse** |
+
+| Something beyond a line is served | Tables | With the move | Without |
+|---|---|---|---|
+| Nothing planted | 312 | 5 (1.6%, at most 3.7%) | 5 (1.6%, at most 3.7%) |
+| Plain lines | 288 | 11 (3.8%, at most 6.7%) | 10 (3.5%, at most 6.3%) |
+
+**By the marks the move is not taken.** It had to do three things and does one.
+
+- **It exceeds the search without it on the two families it is for:** +1.7. That mark is met, and it is against what I
+  expected: on development's six tables of those families it had been 2.2 lower.
+- **It is worse on ticket 01's plans,** which the marks don't allow: lower on five of the 138 tables and higher on
+  none. The largest is -8.2, a plan with one bend, where a product of two columns took the bend's place; then -3.5,
+  -2.0, -1.7 and -0.9. The mean is a tenth of a point.
+- **It adds one false find where the lines are plain:** 11 tables of 288 against 10, the eleventh the move's own
+  column, a rate of two columns on a 600-row table with a yes in 10%. Neither search holds 5% there by the whole
+  interval, so the mark asked for no more than the search without it.
+
+**What it does on the hard plans.**
+
+- *It gains on most families of 46's, not only its own:* several at once +2.1 (+0.6 to +3.9), product +2.1, rate +1.4.
+  At the bar, 128 of 290 tables with the move and 114 without.
+- *By size:* +1.95 (+0.65 to +3.76) at 1,200 rows and +0.82 (+0.29 to +1.49) at 5,000.
+- *Three deep:* a product three deep +2.6 (+0.3 to +5.6); a rate three deep +0.6 (-0.6 to +2.5), which is the plan
+  section 13's lead came from, and it is not shown here.
+- *Part of the mean is luck.* Two tables where the meter fails only on fresh rows are +142.8 and +58.5: the move's rate
+  leaned less on the meter, on rows no search can see. Without the meter's three plans the gain is +0.9 (+0.5 to +1.4),
+  which still exceeds.
+- *It mostly offers one join:* a column in 184 of the 462 planted tables, 333 of 390 offers one join deep, 51 two and 6
+  three. One of its columns is in what is served on 67 tables. In 600 empty tables it offered a column in 3.
+- *Cost:* 1.32 times the search's CPU at 1,200 rows, 1.41 times at 5,000.
+
+**Where this stands: leave.** On the hard plans the move is worth a point and a half. On the plainer plans it costs a
+little on five tables and adds a false find. The marks were written to refuse a move that costs anything on ticket 01's
+plans, as 53's own rule for a move does, and they stand. What would have to change is the rule that keeps a joined
+column apart from the simpler readings of the same numbers: on the five tables it let a joined column in where a bend
+or a Segment was the answer. That would be a changed move, and a new run on new seeds with its marks written first.
+
+### 14.4 The same table at more rows [here]
+
+The user, 2026-12-31: "I think our machinery is good, but it fails by default on limited validation. Test this out by
+creating a larger version of the same datasets ie more rows to see if we can trace out performances over (y) over row
+counts (x) on datasets on fixed seeds at varying row lengths." This was asked in this session and is not one of the
+planning session's three measurements.
+
+**What was run.** 53's search as taken, changed nowhere (`rows53.py`). Each of 46's 25 planted plans is drawn once at
+10,000 Training rows and 3,000 of Validation, for each of the four Targets, from the first seed 5667. A smaller table is
+a part of that one, so the truth, the planted places and the 2,000 fresh rows that score it are the same at every size.
+Three lines: Training and Validation grow together; Validation alone grows from 1,200 and 360; Training alone grows with
+Validation held at 360. Marks: `rows53-marks.md`, committed at `e46b33e3` before the run. Results: `06-search/rows/`.
+Pictures: `06-search/rows/trace-46.svg` and `split-46.svg`.
+
+**The trace,** both growing, 25 tables a Target and a size. "Could be" is the fitted truth on the same rows. A table is
+at the bar when it recovers 95% of that.
+
+| Training rows | 600 | 1,200 | 2,500 | 5,000 | 10,000 |
+|---|---|---|---|---|---|
+| A number | 72.2 | 83.0 | 95.1 | 97.5 | 98.5 |
+| A yes in 50% | 57.4 | 82.6 | 92.3 | 96.5 | 98.0 |
+| A yes in 10% | 41.8 | 73.4 | 84.5 | 92.7 | 96.5 |
+| A yes in 2% | -26.8 | 27.9 | 52.3 | 80.7 | 90.4 |
+| **Every Target** | **36.1** | **66.7** | **81.1** | **91.8** | **95.8** |
+| Could be | 90.0 | 96.0 | 97.7 | 98.9 | 99.6 |
+| At the bar, of 100 | 15 | 24 | 44 | 62 | 76 |
+| Served the average or the plain reference, of 100 | 25 | 11 | 3 | 0 | 0 |
+| CPU seconds a table | 4 | 6 | 14 | 34 | 76 |
+
+So the search does get there with rows: at 10,000 rows it recovers 95.8 of a possible 99.6 and three tables in four are
+at the bar. The fitted truth is near its ceiling at every size, so the gap below 5,000 rows is the search's and not the
+table's. A yes in 2% is the one Target still well short at 10,000 rows, where Training holds about 200 yeses.
+
+**Is it Validation?** From 1,200 Training rows and 360 of Validation, paired by table:
+
+| Target | At 1,200 and 360 | Both, to 10,000 and 3,000 | Validation alone, to 3,000 | Training alone, to 10,000 | Validation alone, as a share of both |
+|---|---|---|---|---|---|
+| A number | 83.0 | +15.5 (+6.3 to +30.5) | +10.4 (+1.7 to +25.3) | +10.7 (+5.0 to +18.9) | 67% |
+| A yes in 50% | 82.6 | +15.3 (+9.6 to +21.4) | +4.7 (+1.9 to +8.7) | +7.3 (-5.1 to +16.8) | 31% |
+| A yes in 10% | 73.4 | +23.1 (+13.2 to +35.7) | +7.0 (+2.6 to +12.2) | +18.9 (+11.4 to +27.5) | 30% |
+| A yes in 2% | 27.9 | +62.5 (+49.2 to +75.2) | +0.9 (-3.1 to +5.5) | +45.2 (+29.9 to +60.9) | 1% |
+| **Every Target** | **66.7** | **+29.1 (+22.5 to +36.3)** | **+5.8 (+2.6 to +10.2)** | **+20.5 (+14.4 to +26.8)** | **20%** |
+
+By the marks, Validation alone brings under a quarter of what both bring: **limited Validation is not the cause.** It is
+a part. Training rows bring three and a half times as much.
+
+- **A number's 67% is one table.** The failing meter that fails only on fresh rows gains 176 of that Target's 260
+  points. Without it Validation alone brings +3.5 a table.
+- **For a yes in 2% more Validation brings nothing** (+0.9), and the average or the plain reference is served on 11 of
+  the 25 tables at 360 Validation rows and on 10 at 3,000. 1,200 Training rows hold about 24 yeses, which is under 53's
+  count of 40 before a branch is searched for a joined column, a flag or a split. The search is stopped before there is
+  a step for Validation to read.
+- **Where Validation does count is the smallest size.** At 600 Training rows, 180 to 360 of Validation brings +12.8
+  (+4.9 to +23.1). Higher up it brings less for each row added: at 1,200 Training rows +3.8 for 750, +5.4 for 1,500 and
+  +5.8 for 3,000.
+- **Training, with Validation held at 360:** +17.8 from 600 to 1,200 rows, +9.7 to 2,500, +8.8 to 5,000, +2.1 to 10,000.
+  At 10,000 Training rows the 360 of Validation are then what is short: taking them to 3,000 brings +8.6 (+3.9 to
+  +14.3).
+- **It isn't only the tables sent back to a default.** At 1,200 Training rows, more Validation brings +6.7 on the 89
+  tables where the search's own model was served, and -1.6 on the 11 where it wasn't.
+
+**By the rarer outcome in Training,** the 900 tables of the three lines with a yes or no Target:
+
+| Rarer outcome in Training | Tables | Could be | Recovered | Served the average or the plain reference | At the bar |
+|---|---|---|---|---|---|
+| Under 20 | 70 | 82.0 | -10.8 | 44 | 2 |
+| 20 to 39 | 84 | 92.3 | 35.7 | 30 | 0 |
+| 40 to 99 | 134 | 94.6 | 56.8 | 16 | 20 |
+| 100 to 399 | 262 | 96.5 | 76.8 | 8 | 80 |
+| 400 and more | 350 | 98.6 | 90.0 | 0 | 211 |
+
+Under 20 of the rarer outcome the search does worse than the average of its own rows, and that is where a rule that
+stops for want of rows has the most to mend (14.5).
+
+**Against what I expected.** I expected Validation alone to bring a quarter to a half of what both bring; it brings a
+fifth. I expected Validation to count for more with a yes in 10% or 2% than with a number; for a yes in 2% it counts
+for nothing, because Training's yeses stop the search first. I expected the trace to be near the fitted truth by 5,000
+to 10,000 rows for a number and a yes in 50%, and it is (97.5 and 96.5 at 5,000).
+
+**What it says of the user's view.** The machinery is good where rows are enough, as the user thought. What holds a
+small table back is mostly its Training rows, which decide what is proposed at all, and only in part its Validation
+rows, which decide what is kept. "Fails by default" is true of the smallest tables: a quarter of them at 600 rows are
+served a default, and more Validation helps there.
+
+**Ticket 01's plans, the same way.** Its 23 plans and the four Targets, 92 tables a size, each drawn once at 10,000
+Training rows. They have no fitted truth, so nothing stands beside them. Picture: `06-search/rows/trace-01.svg`.
+
+| Training rows | All | A number | A yes in 50% | A yes in 10% | A yes in 2% | A default served, of 92 |
+|---|---|---|---|---|---|---|
+| 600 | 46.7 | 74.9 | 58.3 | 44.2 | 9.3 | 23 |
+| 1,200 | 69.4 | 93.0 | 89.5 | 68.8 | 26.3 | 11 |
+| 2,500 | 81.6 | 96.9 | 94.0 | 85.8 | 49.6 | 2 |
+| 5,000 | 92.7 | 98.7 | 97.5 | 93.9 | 80.5 | 0 |
+| 10,000 | 97.1 | 99.2 | 98.6 | 98.0 | 92.5 | 0 |
+
+It is the trace 46's plans gave, a little higher throughout. Each doubling pays, and less each time: +22.7, +12.2, +11.1
+and +4.4, paired by table; from 1,200 rows to 10,000, +27.7 (+21.3 to +34.6) beside +29.1 on 46's. At 10,000 rows three
+tables of 92 are under 90, all with a yes in 2%. Only this line was run on 01's plans: Validation alone and Training
+alone were not.
+
+**What it doesn't cover.** One draw a plan. Any real table. Sizes over 10,000 rows, which the power rule's run adds for
+20,000 (14.5).
+
+### 14.5 Power as a stop condition [here]
+
+The user, 2026-12-31: "Is Power used at all as a termination condition? If we don't have enough power, cut the node? We
+can accept this as a limitation of the data instead of our design if we can show the program works better with more
+data." Then: "I want that to be default behavior. Build it and show the difference between using power to terminate and
+the full run condition tests we already ran." Told that a level of 80% throws real steps away where rows are few:
+"That's fine if the power rule does that. Make it a toggle flag. I want to see if performance on a high amount of rows is
+deprecated. I assumed it would happen on low rows." And: "Make a 20k row as well." This was asked in this session. The
+planning session has filed it as ticket 58 with D78. "What ticket 58 comes to" under the drafts below holds each of these
+as a requirement with where it stands.
+
+**The user's decision, 2026-12-31.** Shown the figures below and asked whether the rule should be built at the final
+check only and on by default, or dropped: **"Yes, final check only"**. So the rule is not asked of steps or of splits. It
+is asked once, at the end, of whatever would stand in place of the average, and it is on by default with one switch.
+Shown the two levels side by side and asked which: **"80%"**. What this comes to for tickets 14 and 15 is at the end of
+this section.
+
+**Is power used now?** No. Neither 53's search nor the product code computes one. Two counts set by hand stand where it
+would be: a branch is searched for a joined column, a flag or a split only if its Training rows hold 40 of the rarer
+outcome, and each side of a split must hold 20. A number Target has neither.
+
+**The rule** (`power53.py`), put into 53's search as taken, which is read in place and changed nowhere.
+
+- **The formula.** A step adds `k` constants and gains `T` on the branch's `t` Training rows, in twice the log
+  likelihood. On the branch's `v` Validation rows it is expected to gain `G = (T - 2k) * v/t`: 2 a constant is what
+  fitting on one part and reading on another costs, the charge 53's search already counts. Validation reads that gain
+  with a standard error of about `2 * sqrt(G + 2k * v/t)`. The step's power is the chance that the reading clears its
+  bar: the normal's chance at `G` over that error, less the bar.
+- **Where it is asked.** Of each step of a branch's own model. Of a split before its parts are grown, which is the node
+  cut the user asked about: a split that fails is not grown and nothing under it is searched. A split has to be
+  confirmed twice, at growing and at pruning, so its power is squared. And at the last look.
+- **The level.** A half: the step was more likely than not to be confirmed. For a step with no bar that is the same as
+  asking its Training gain to be more than 2 a constant. Or 80%, the textbook level.
+- **What it says.** Each step that Validation would have kept and the rule stopped is recorded with how many times the
+  rows it would have taken. That is the figure a Report could give where a search stopped for want of rows.
+- **The toggle.** Off is 53's search, unchanged.
+
+Marks: `power53-marks.md`, committed at `d8c2d54a` before the main run, with each later addition dated in it. The tables
+are the row-count trace's (14.4), so on and off are paired table by table; they are not new tables, and I had read them
+without the rule before the rule was written.
+
+**Does the formula hold?** On development tables (seed 5660, 83 steps of the search without the rule), Validation's own
+standard error was 1.00 times the formula's at the median, 0.79 to 1.27 for the middle half. Of the steps it gave a
+power under a half, none truly gained on fresh rows (0 of 9); between a half and 0.65, 2 of 7; above 0.65, 60 of 67. It
+is too hopeful near 0.85, where half of 20 steps gained on Validation.
+
+**What came, at every size.** Rule on less rule off, recovered, paired by table, 100 tables a size. *No loss* is an
+interval wholly above -0.5, *a loss* one wholly below 0. The two middle columns stop steps and splits too, with the last
+look asked only against the average, which is the change described further down. The last column is the rule the user
+chose to build, which is described after them. Picture: `06-search/power/on-off.svg`.
+
+| Training rows | Without the rule | Steps and splits stopped, at a half | Steps and splits stopped, at 80% | The final check only, at 80%: the rule to build |
+|---|---|---|---|---|
+| 600 | 36.1 | -0.05 (-0.77 to +0.62) | +4.87 (-3.01 to +15.31) | +6.35 (-0.33 to +16.09) |
+| 1,200 | 66.7 | -1.52 (-3.00 to -0.39): **a loss** | -3.40 (-7.42 to -0.62): **a loss** | -0.35 (-0.99 to +0.00) |
+| 2,500 | 81.1 | -0.31 (-0.69 to -0.04): **a loss** | -1.15 (-2.36 to -0.26): **a loss** | no table changed |
+| 5,000 | 91.8 | -0.06 (-0.35 to +0.20): no loss, on the tables the change was made from | -3.52 (-6.79 to -0.94): **a loss** | no table changed: **no loss** |
+| 10,000 | 95.8 | not run | -0.29 (-0.83 to +0.12): not shown either way | no table changed: **no loss** |
+| 20,000, another draw of the same plans | 94.8 | not run | -0.20 (-0.90 to +0.64): not shown either way | no table changed: **no loss** |
+
+A half is not run at 10,000 and 20,000 rows: it measures steps and splits stopped by power, which the user's decision
+leaves out, and the marks had it as the first thing to cut.
+
+**Many rows, for the rule to build: nothing is lost.** The final check at 80% serves the same model as the search
+without it on every one of the 100 tables at 2,500 rows, at 5,000, at 10,000 and at 20,000, with the same figure of
+recovered: 400 tables, none changed. At 5,000 rows it recorded one stop, in a reading that did not decide what is
+served, and at 10,000 and 20,000 rows none. So the user's expectation holds for this rule whole: it acts where rows
+are few and nowhere else.
+
+**Many rows, with steps and splits stopped: the user's question as first asked.** The user expected the rule to cost where rows are few and not where they are many.
+In direction that holds for the 80% level with steps and splits stopped: 3.5 points at 5,000 rows, 0.3 at 10,000 and 0.2
+at 20,000. It does not reach nothing: at 20,000 rows 33 of 100 tables changed, and the interval still reaches below half
+a point. By Target there: a number -0.06 (-0.17 to +0.00), a yes in 50% -0.26 (-0.76 to +0.07), in 10% -0.87 (-2.65 to
++0.74), in 2% +0.40 (-1.50 to +3.22). At the bar, 81 tables with the rule and 86 without.
+
+- **5,000 rows is not yet many for the 80% level.** It stops real things there: two Segment splits with a yes in 2%
+  that it gave a power of 0.55 and never grew (-75 and -65), and two tables where stopping one shape sent the search
+  down a worse path (-109 and -47). By Target at 5,000 rows: a number -4.63, a yes in 50% -0.20, in 10% -2.31, in 2%
+  -6.94. At 10,000 rows: -0.21, +0.02, -0.09 and -0.90.
+- **At 20,000 rows a yes in 2% is two tables.** One gained 28.9, where stopping a shape and a split let the search find
+  a better model; one lost 11.0, where a split given 0.70 was not grown. The other nine that changed moved by 3 points
+  at most.
+- **At 20,000 rows the 80% level still stops real splits.** With a yes in 10%: the moving break by shift, -11.6 (a split
+  given 0.58), and the failing meter on fresh rows, -13.6 (a split given 0.70 and a shape 0.79). No last look was
+  stopped in any of the 100 tables: every change there is a step or a split.
+
+**Few rows: where the rule was meant to help.** It mostly doesn't.
+
+- **At a half it does nothing at 600 rows and costs a point and a half at 1,200.** The steps it stopped at 1,200 rows
+  were real: a split given a power of 0.40 (-48), a joined column given 0.46 (-36), and a joined column given 0.27 with
+  a split given 0.46 (-9, on two tables that are one table with its columns in another order). In development no step
+  given under a half had truly gained, 0 of 9; that didn't hold.
+- **At 80% it helps one Target at one size.** For a yes in 2% at 600 rows it gains +29.55 (+0.94 to +67.27), and the
+  tables served a model worse than the average of their own rows fall from 8 of 25 to 2. On the other three Targets at
+  600 rows it loses (-1.36, -3.72 and -5.01).
+- **That gain rests on few tables.** Two of the 25 are one table with its columns in another order, where the plain
+  reference recovers -322 and the rule serves the average; three more share their rows. The interval draws tables as
+  if each stood alone, so it is narrower than it should be.
+- **Served a model worse than the average,** of 100 tables, without the rule, at a half and at 80%: 11, 10 and 5 at 600
+  rows; 3, 3 and 4 at 1,200; 4, 4 and 4 at 2,500.
+
+**Where the rule pays and where it costs.** Each table that changed, by what the rule had stopped in it. For the 80%
+level, in points of recovered summed over the 100 tables of a size:
+
+| Training rows | Only the last look stopped | Only steps or splits stopped | Both |
+|---|---|---|---|
+| 600 | +655, 5 tables | -236, 14 tables | +67, 4 tables |
+| 1,200 | -35, 2 tables | -280, 21 tables | -25, 1 table |
+| 2,500 | none | -115, 17 tables | none |
+| 5,000 | none | -352, 26 tables | none |
+| 10,000 | none | -29, 25 tables | none |
+
+**All of the gain is the last look, and nearly all of the loss is steps and splits.** Inside the search a step that
+Validation confirms is real more often than not, even where the formula gave it a power of 0.4 to 0.8, so stopping it
+costs. At the last look the question is another one: could this table's Validation rows have told a model from the
+average at all? There the rule stops a model that stands on four yeses. So "cut the node" by power, as the user first
+put it, costs recovery as measured, and what holds up is power at the last look. That is also the place where the
+Toolbox can say "this table has too few rows, and about so many would do".
+
+**A third arm, from that: the rule at the last look only.** `power at 0.8, last look against the average`: the search
+is 53's, unchanged, and only the last look asks whether Validation had an 80% chance to confirm what would stand in
+place of the average. It was written into the marks, with what counts for it, before any table that tests it was read
+(commit `fbfbcdd4`). Its test tables are ticket 01's plans at 600 and 1,200 rows, 184 tables, and the 600 empty tables. Every other arm ran on them too, and none had been read there.
+
+| On ticket 01's plans, both sizes | Rule on less rule off | Tables changed | Served a model worse than the average, of 184 |
+|---|---|---|---|
+| Without the rule | 55.0 recovered | | 3 |
+| At a half | -0.73 (-1.96 to +0.11) | 17 | 3 |
+| At 80% | -2.97 (-4.72 to -1.48): **a loss** | 55 | 2 |
+| At 80%, at the last look only | -0.40 (-1.30 to +0.34) | 6 | 2 |
+
+| False finds | Tables | Without the rule | At a half | At 80% | At 80%, at the last look only |
+|---|---|---|---|---|---|
+| Nothing planted: something beyond a line | 312 | 2 | 1 | 1 | 1 |
+| Nothing planted: with a line counted | 312 | 17 | 2 | 1 | 1 |
+| Plain lines: something beyond a line | 288 | 10 | 9 | 4 | 9 |
+
+- **Its first mark, no loss on ticket 01's plans, is not met:** -0.40 (-1.30 to +0.34), not shown either way. Six tables
+  changed. One gained 35, where the plain reference recovered -38 and the average is served in its place. Five lost:
+  67 (a set of Segments that was right, given a power of 0.72), then 16, 15, 7 and 3, each a model a little better than
+  the average that the rule sent back.
+- **Its false-find mark is met, and by more than it asked.** On tables with nothing planted, a model with at least a
+  line is served on 17 of 312 without the rule and on 1 with it. A model that beat the average on Validation by luck has
+  almost nothing on Training to confirm, and the last look sends it back. This is the rule's clearest gain.
+- **It is the better rule of the two at 80%.** It is ahead of the whole 80% rule by +2.57 (+1.26 to +4.14) on ticket
+  01's plans, and by +1.48, +3.04 and +1.15 at the trace's 600, 1,200 and 2,500 rows.
+- **On the trace,** which is not a test of it: +6.35 (-0.33 to +16.09) at 600 rows, -0.35 (-0.99 to +0.00) at 1,200,
+  and no table changed at 2,500. Tables served a model worse than the average at 600 rows: 7 against 11. Nearly all of
+  the gain at 600 rows is one table counted twice, where the plain reference recovers -322.
+- **It costs some true lines.** Of the 288 tables with plain lines the search without the rule serves a model on 265,
+  and the third arm on 255.
+
+So the rule at the last look is a trade and not a gain in recovery. It stops the rare model that is far worse than the
+average (one in the trace, one in ticket 01's plans) and nearly every model served on a table with nothing in it. It
+sends back some small true models where rows are few. In the mean, the trade is not shown either way on either set of
+tables.
+
+*A count corrected.* An earlier state of this section gave 311 tables with nothing planted and 599 in all. It is 312
+and 600: my reading had left out one table that lacks an arm of 14.2's measurement. That table is served no model under
+any arm, so no count above changes.
+
+**The level: 80% or a half. The user chose 80%.** A fourth arm, `power, last look against the average`, is the final check at a half. Every
+table it can run on had been read, and it was written from the chances the third arm recorded, so it is a figure for
+the user's choice and tests nothing. What I wrote down for it beforehand came as written, but for one table on ticket
+01's plans.
+
+| Rule on less rule off | Without the rule | The final check at 80% | The final check at a half |
+|---|---|---|---|
+| The trace, 600 rows | 36.1 | +6.35 (-0.33 to +16.09), 6 changed | -0.02 (-0.60 to +0.54), 2 changed |
+| The trace, 1,200 rows | 66.7 | -0.35 (-0.99 to +0.00), 2 changed | -0.35 (-0.99 to +0.00), the same 2 |
+| The trace, 2,500 rows | 81.1 | none changed | none changed |
+| Ticket 01's plans, both sizes | 55.0 | -0.40 (-1.30 to +0.34), 6 changed | -0.08 (-0.42 to +0.24), 4 changed |
+
+| Counts of tables | Tables | Without the rule | At 80% | At a half |
+|---|---|---|---|---|
+| Served a model worse than the average, the trace at 600 rows | 100 | 11 | 7 | 10 |
+| The same, ticket 01's plans | 184 | 3 | 2 | 3 |
+| Nothing planted: a model with at least a line is served | 312 | 17 | 1 | 2 |
+| Nothing planted: something beyond a line | 312 | 2 | 1 | 1 |
+| Plain lines: something beyond a line | 288 | 10 | 9 | 10 |
+| Plain lines: a model is served, as it should be | 288 | 265 | 255 | 256 |
+| Tables where the check stopped anything | 1,084 | | 117 | 53 |
+
+- **Both keep the fall in false finds,** 17 of 312 down to 1 or 2, and both cost about the same true lines, 255 and
+  256 of 288 against 265.
+- **Only 80% stops a model far worse than the average.** There are three such tables, two of them one table with its
+  columns in another order: the plain reference recovers -322 and -38, and the formula gave it 0.62 and 0.58. At a
+  half they stand.
+- **80% sends back more true small models:** a set of Segments that was right (-66.6, given 0.72) and a one model
+  (-12.9, given 0.79). At a half they stand.
+- **At a half the change in recovery is near nothing on both sets;** at 80% it is wider both ways. Neither is shown
+  to differ from the search without the rule, and the two are not shown to differ from each other: a half less 80% is
+  +0.32 (-0.40 to +1.23) on ticket 01's plans and -2.12 (-5.38 to +0.06) on the trace's 300 tables, nearly all of it
+  the table at -322 counted twice.
+- **A level between the two would look best here, and I don't propose it.** The stops that helped were given 0.58 to
+  0.62 and the two that hurt most 0.72 and 0.79. That is a level picked from six tables already read.
+
+**The check that came with it holds.** A final-check arm can act only where the formula gives a chance under its level.
+The 80% arm stopped nothing on 967 of the 1,084 small tables, and on every one of them the arm at a half stopped nothing
+and serves what the search without the rule serves: the same model, the same word on what is there, and the same figure
+of recovered on the 422 where both runs give one. So from 5,000 rows up the arm at a half needs running only where the
+80% arm records a stop.
+
+**"More data would do it."** Where the rule stopped the last look, a default was served and the rule named the rows it
+would take, I read the same table at the first size of the trace with that many rows. At a half, 5 tables: all 5 serve
+a model of their own at the size named. At 80%, 12 tables: 10 at the size named and 2 at the next. That is 17 of 17,
+and it is a weak check, since by 2,500 rows nearly every table of the trace serves a model of its own whatever the rule
+said. The sharp part is the six named 1,200 rows from 600: four serve a model of their own at 1,200 rows (three of them
+share their rows) and two at 2,500.
+
+**Can the rule stand in for 53's two counts? No, by the mark.** Without the counts of 40 and 20 it loses nothing in
+recovery: +0.36 (-0.32 to +1.28) on the trace's 600 to 2,500 rows, +0.09 (-0.23 to +0.52) on ticket 01's plans. But it
+serves something beyond a line on 12 of the 288 tables with plain lines where the search without the rule does on 10,
+which the mark doesn't allow, and it takes about twice the CPU for a yes in 2% at 600 and 1,200 rows. Two tables is
+within what chance would do. The mark was written to be strict, and the counts stay.
+
+**A flaw found in the main run, and the change.** As first written the rule was asked of every replacement at the last
+look, and it lost at both levels at 5,000 rows: -0.74 (-1.41 to -0.19) at a half and -4.99 (-8.84 to -1.92) at 80%;
+at 10,000 rows 80% lost -2.42 (-5.18 to -0.72). Nearly all of the loss at a half, and most at 80%, was one thing. Where
+a set of Segments would replace the slopes that vary, the rule gave it a power of 0.13 to 0.32 and stopped it, and the
+set was right (96 to 99.8 recovered against 72 to 96). The formula counts constants, and the slopes that vary are held
+back by more than their constants say, so their loss on Training can't say what the set gains on them. The change: at
+the last look the rule is asked only of a model that would replace the average, and of what is served at the end
+against the average, the one pair there the formula is made for. It was made after reading the 5,000-row tables, so
+those can't test it. The 20,000-row tables and the small sizes can, and no table of either had been read when it was
+written.
+
+**Cost.** CPU with the rule over CPU without, counted the same way: at a half 0.94, 0.87 and 0.89 at 600, 1,200 and
+2,500 rows; at 80% 0.90, 0.82 and 0.82 there, and 0.81 at 20,000 rows. That saving is from the steps and splits it
+stops, so the rule at the final check has none of it: its CPU is the search's own. I checked that on one 20,000-row
+table run four times in one process, in turn: 30.2 and 29.6 seconds without the rule, 30.2 and 30.2 with the final
+check. The check was made because the recorded CPU of the final check's runs at 20,000 rows was 0.80 of the search's,
+which can't be: the two had run hours apart, with more on the machine for the first. CPU seconds are set beside each
+other here only where the two ran next to each other in one process, as the ratios above did. Without the rule a
+20,000-row table took 58 seconds for a number, 128 for a yes in 50%, 118 in 10% and 98 in 2%, on the busier evening.
+
+**Every run is in.** Two were cut and said so in the marks: the rule with steps and splits stopped at a half, at 10,000
+and 20,000 rows, since that form is not built; and the final check at a half from 5,000 rows up, since it was for the
+choice of level, which is made.
+
+**Where it stands.**
+
+- **The rule as first asked for, a stop on steps and splits, is not to be built.** It lowers recovery on both sets of
+  tables, at both levels, and gains nothing.
+- **The rule at the last look is to be built, by the user's decision, on by default.** It does not raise recovery.
+  What it buys is fewer false finds on tables with nothing in them (17 of 312 down to 1), a stop on the rare model far
+  worse than the average, and a plain sentence for the Report: too few rows, and about so many would do. What it costs
+  is some small true models on small tables. From 2,500 rows to 20,000 it changed no table of 400.
+- **"More data would do it" is borne out,** by the trace (36.1 recovered at 600 rows, 95.8 at 10,000) and by the 17
+  tables above.
+- **The user chose "on by default" before any of this was in, and chose it again with the figures before them,** for
+  the final check only.
+- **The level is 80%, by the user's choice,** made with the two levels side by side. 80% stops the rare model far worse
+  than the average and sends back a few more true small models; a half changes almost nothing in recovery and lets
+  that rare model stand. Both cut the models served on empty tables from 17 to 1 or 2. So what is built is the third
+  arm as it was measured, whose first mark, no loss on ticket 01's plans, was not met (-0.40, -1.30 to +0.34).
+
+**What it comes to for the build.** This is what the planning session would put into tickets 14 and 15. I change neither.
+
+*For 15, the router, where the search chooses what serves:*
+
+1. **One more question at the final check.** Wherever a candidate would stand in place of the average, and for whatever
+   is served at the very end, the search asks whether this table's Validation rows had the level's chance of confirming
+   it. In 53's `judging.served` those are the calls of `beats` with the average as the model that stands: the plain
+   reference, the slopes or the set for the average where the one model didn't prove itself, and the last call, what is
+   served against the average. The candidate must still win on Validation by 32's rule; this is asked beside that.
+2. **The formula, carried over as it is:** `power53.expected`. It reads the candidate's gain over the average on
+   Training in twice the log likelihood (for a number, the fall in squared error over the candidate's own mean squared
+   error on Training), less 2 for each constant the candidate has beyond the average's one, scaled to the Validation
+   rows. `power53.Read.beats` is where it is asked, and `power53.read_of` gathers each candidate's loss on Training and
+   its count of constants beside 53's evidence.
+3. **Where the chance is under the level, the average is served,** and the Run log and the Report say so: what was
+   stopped, the chance it was given, and how many times the rows it would take, from `power53.needed`.
+4. **One switch, on by default.** Off is the search without the question. The name is the planning session's to give; I
+   would call it `suite.enough_rows`. The level is 80%, the user's choice, a constant of the search and not a setting.
+5. **Asked nowhere else.** Not of a step or of a split: `Powered.kept`, `Powered.ways` and `Rule.floors` are not carried
+   over. Not of the slopes or the set against the model they would replace: the formula counts constants, and the
+   slopes that vary are held back by more than their constants say.
+6. **The sentence,** for the Report where it stopped a model: "Too few rows to tell. On rows like these a model as good
+   as the one found would be confirmed about 6 times in 10, and the search asks for 8. The average is used in its place.
+   About twice the rows would do." The three figures are the table's own: the chance the formula gave, the level, and
+   `needed`. Where Training shows nothing to confirm once the constants are counted, `needed` gives no figure, and the
+   last sentence is left out.
+7. **Tests that hold it:** with the switch off, every answer is the search's to the byte. On a made table with four
+   yeses the average is served with the sentence. A candidate whose gain on Training is 2 a constant has a chance of a
+   half at no bar. On a table where nothing is under the level, on and off are the same to the byte.
+
+*For 14, Segments found by the data:* nothing of power is built in growing or pruning. Its Comment of 2026-12-31 by D78,
+"a stop for want of power is built here as a toggle", comes out, and 14 need not wait for 58. 53's two counts, 40 of the
+rarer outcome before a branch is searched and 20 in each part of a split, stay as they are: the rule does not stand in
+for them.
+
+*For D78,* now titled "Power stops the search": the user's decision is narrower than its title. Power stops nothing in
+the search. It is asked once, of what would stand in place of the average.
+
+**Seen in passing at 20,000 rows, for 53.** With a yes in 2%, 53's search as taken recovers 84.6 where the same plans at
+10,000 rows, another draw, recovered 90.4. Two tables of the failing meter carry most of it: the rival without the
+column was served at 10,000 rows and is not at 20,000, and the model recovers 37 and -22. It is the same with the rule
+on, and the final check would not catch the second: the 80% rule gave that model its chance and let it stand. 25 tables
+don't show the difference to be real (-5.8, -18.3 to +3.7), and I have not looked into why. Over the four Targets, 20,000
+rows less 10,000: a number +0.88 (+0.34 to +1.55), a yes in 50% +1.18 (+0.59 to +1.86), in 10% -0.30 (-3.90 to +2.36);
+all -1.01 (-4.34 to +1.47).
+
+### 14.6 The gate: the search with all that is taken [here]
+
+The planning session asked for section 13's confirming run to be the gate for the search with all that is taken, with
+the real tables once, at the end. Of the three measurements nothing goes into the search: 14.1 carries nothing over, and
+14.2 and 14.3 are "leave" by their marks. What is taken is the user's: the final check for want of rows, at 80% (14.5).
+So the search at the gate is 53's search as taken with that check, beside 53's search without it on the same tables.
+Marks: `gate53-marks.md`, committed at `f18e3393` before anything ran. First seed 5668; the empty tables from 5669 and
+from table 50,000; the real tables on 53's own folds and fitting rows. No run failed.
+
+| Mark | What it asked | What came | |
+|---|---|---|---|
+| 1 | False finds at most 5% by the whole interval, or no more than without the check | Nothing planted, a model served: 3 of 312 (at most 2.8%) against 21. Plain lines, something beyond a line: 7 of 288 (at most 4.9%) against 7 | **Met** |
+| 2 | Ticket 46's plans at least match | -0.04 (-0.13 to +0.00) on 297 tables, 1 changed | **Met** |
+| 3 | Ticket 01's plans at least match | -0.17 (-0.40 to +0.00) on 184 tables, 3 changed | **Met** |
+| 4 | Lookalikes: nothing more beyond a line | None on any of 24, with or without | **Met** |
+| 5 | Each real table within 1% of the search without the check | No fold of 230 changed on any of the seven | **Met** |
+
+**The real tables.** Squared loss on the held-out rows, as 13.6 read it.
+
+| Table | Folds | Training rows | Against the plain model, with the check and without | The average, against the plain model |
+|---|---|---|---|---|
+| Wisconsin | 30 | 364 | +0.1% | +1,023% |
+| `star98` | 50 | 193 | -9.1% | +299% |
+| `modechoice` | 50 | 536 | -48.8% | +42% |
+| Diabetes | 30 | 282 | +0.2% | +95% |
+| `fair` | 10 | 4,073 | -1.9% | +19% |
+| `anes96` | 50 | 604 | -4.5% | +250% |
+| `randhie` | 10 | 6,400 | +0.3% | +6% |
+
+- **The check does nothing on them.** In every fold it recorded no stop and served the search's own model. On a real
+  table the model is far from the average even with 193 rows, so its rows could always have told the two apart.
+- **The figures without the check are 53's own** for these folds (13.6), so this runner gives 53's search back.
+
+**Where it acts.**
+
+- **On four planted tables of 481, all with 1,200 rows and a yes in 2%.** Each was a model a little better than the
+  average, sent back to it: -14.3 (the plain reference, given a chance of 0.63), -12.9 (the plain reference, 0.67), -10.8
+  (the one model, 0.77) and -6.7 (the one model, 0.80). Over the 118 tables with a yes in 2% that is -0.38 (-0.79 to
+  -0.06).
+- **At 1,200 rows alone ticket 01's plans are not shown to match:** -0.35 (-0.81 to +0.00). The mark counts both sizes,
+  and the 5,000-row tables, which the check does not touch, bring the interval inside half a point.
+- **At 5,000 rows nothing changes.** No stop on 46's 108 tables. Two on 01's 92, in a reading that did not decide what
+  is served; those two Targets were run without the check too, and all 46 tables come out the same.
+- **It gained nothing on these planted tables.** A model worse than the average is served on 9 of them without the
+  check and on the same 9 with it. The model far worse than the average that it stopped in 14.5 did not come up here.
+- **On empty tables it does what it did before:** a model served on 21 of 312 without it and on 3 with it, after 17 and
+  1 on the first 600. It costs true plain lines again: a model served on 262 of 288 against 270, after 255 against 265.
+
+**What it closes of 14.1, and what it leaves.** 14.1 found that with a line counted 53's search serves a model on too
+many empty tables, most of them the plain reference in place of the average. The check is that higher bar. Over the two
+sets of 600, where nothing is planted: with four rows a Unit, 8 and 6 tables of 156 without it and 3 and 1 with it; with
+one row a Unit, 13 and 11 without and none with. It does nothing for 14.1's other finding: where the lines are plain and
+rows share a Unit, something beyond a line is served on 6 and 8 tables of 144 without it and on 6 and 7 with it.
+
+**Against what I expected.** I expected marks 2 and 3 to be missed at 1,200 rows, as the check's own first mark was in
+14.5. 46's plans match there, and 01's match once both sizes are counted. The real tables I did not know.
+
+**What the gate does not say.** It sets the check beside 53's search and says nothing of 53's search itself, whose marks
+are 53's own. No fold of a real table had the check act, so what it does on a real table with little in it is not
+seen. It was run under 53's own judge: under folds the check would have to be written again.
+
+**What section 14 comes to.**
+
+| | Asked by | Verdict |
+|---|---|---|
+| 14.1 False finds where rows share a Unit | The planning session | **Nothing carried over.** 53's gates already read their noise a Unit at a time. The final check mends the tables served a model with a line counted; something beyond a line on plain lines with shared Units stays open |
+| 14.2 What judges a step | The planning session | **Leave,** by the marks. Folds gain 7.0 where rows are few and are not shown to match at 5,000 rows. The user closed it without a new test, 2027-01-01 |
+| 14.3 Joined columns as one move | The planning session | **Leave,** by the marks. +1.6 on the hard plans, -0.12 on the plainer ones, one more false find |
+| 14.4 The same table at more rows | The user | More rows do it: 36 and 47 recovered at 600 rows, 96 and 97 at 10,000. Limited Validation is a fifth of what more rows bring |
+| 14.5 Power as a stop condition | The user | **The final check, on by default, at 80%,** by the user's two decisions. No stop on steps or splits |
+| 14.6 The gate | The planning session | **Passed,** every mark, by 53's search with the final check |
+
+**How it was closed.** The user, 2027-01-01, with the row-count trace and these verdicts before them: "You're done here
+and you showed what I wanted to show. Design the power rule, power rule only on last step, and the training/validation
+split as configurable parameters in the program setup and let's close this issue out. Make it a ticket, add it to the
+map near the front, and we can let the other session build it."
+
+- **The fresh test of the fold judge was not run,** so the judge stays one Validation part. Whether folds match at 5,000
+  rows stays unsettled.
+- **The design is ticket 61,** `../issues/61-enough-rows-and-the-split-as-settings.md` on this branch: a switch
+  (`suite.enough_rows`, `"final_check"` or `"off"`) and a level (`suite.enough_rows_level`, 0.8) in the Run file, beside
+  the split's shares (`split.shares`), which are a setting of the Toolbox already.
+- **With it on this branch:** the map's row for 61 near the front, a Comment each in 15, 58 and 59, and one line under
+  D78. Those five files are the plan's own at `8b7b23ef` with only these lines added, so that the planning session can
+  take the six over by path.
+- **Three things in 61 go past what was measured,** and it says so. The level is a setting, where 58 made it a constant.
+  Until 15 is built the question is asked where today's search judges a model against the baseline, with that
+  interval read as a bar in standard errors. And the shares of the split are said to bear on the answer by the
+  formula's arithmetic alone: no run traded Training rows for Validation rows at a fixed count. 61 asks for its own
+  measurement on the Toolbox's search before it is done.
+
 ## Recommendations by ticket
 
 The three that matter most are first. **Revised with section 8:** the third is now the depth rules, which take in the old third.
@@ -1494,6 +2272,13 @@ The three that matter most are first. **Revised with section 8:** the third is n
 | 29 | 15, 19, the Report | What judges a small table. Measure a judge by folds at 1,200 rows, and have the Report say where the line is: under about a hundred of the rarer outcome in Validation, a form can't be told from plain lines on most tables | At 1,200 rows 107 of 121 tables under the bar are ones a Validation part of 360 rows can't tell. With a yes in 2%: none of 40 can be told from lines | 13.5 | **the user's decision; measure first** |
 | 30 | 19 | The confirming run as the gate for any search: marks written first, unseen seeds, 46's plans and 01's, empty tables with shared Units, the real tables, beside the search it would replace. Its runners are in `06-search/` | It turned a lead of 5 points on tuning tables into level | 13 | **do it** |
 | 31 | 14 | No rule that chooses between two searches' answers on Validation | +0.7 (-1.7 to +2.2) on 46's plans by a rule written first, at three times the CPU | 13.10 | **drop** |
+| 32 | 15, 58, D78 | **The final check for want of rows, at 80%, on by default with one switch,** by the user's decisions of 2026-12-31: the seven steps of 14.5, carrying over `power53.expected`, `needed`, `Read.beats` and `read_of` | A model served on 17 and 21 of 312 empty tables falls to 1 and 3; nothing changes from 2,500 rows up or on the seven real tables; it costs a few tenths at 600 and 1,200 rows with a yes in 2% | 14.5, 14.6 | **do it** |
+| 33 | 14, 58 | **No stop on steps or splits by power.** 53's two counts of the rarer outcome stay. 14's Comment by D78 comes out and 14 need not wait for 58 | Stopping steps and splits lowers recovery at every size up to 5,000 rows, at both levels | 14.5 | **drop** |
+| 34 | 59, 15, D77 | **The judge stays 53's own.** Replaces 29's "measure a judge by folds": it is measured. The folds that choose each step again are not taken, by their marks; whether to test them again at 5,000 rows on new seeds is the user's | +7.0 (+4.4 to +9.8) on 382 tables at 600 and 1,200 rows; -1.2 (-5.9 to +2.6) on 100 at 5,000; 4.2 times the CPU | 14.2 | **leave** |
+| 35 | 60, 07 | **This ticket's joined columns as one move are not taken.** Replaces 24. A second try would need a stricter rule for keeping a joined column apart from a bend or a Segment, on new seeds | +1.6 (+0.7 to +2.8) on 46's plans; -0.12 (-0.28 to -0.02) on 01's; 11 false finds against 10 on plain lines | 14.3 | **leave** |
+| 36 | 14 | **`fits.Left.sure` is not carried over.** Replaces 27: it is measured. Left open for 14: something beyond a line where the lines are plain and rows share a Unit | 53's gates already read their noise a Unit at a time; 6 to 8 tables of 144 with four rows a Unit, with the check or without | 14.1, 14.6 | **leave** |
+| 37 | 53 | Look into 53's guard on the meter that fails at 20,000 rows with a yes in 2%: the rival without the column is served at 10,000 rows and not at 20,000 | 84.6 recovered against 90.4 at 10,000; 25 tables don't show it to be real | 14.5 | **measure first** |
+| 38 | 19 | The gate of 14.6 as the form for a change to the search: the change beside the search without it, marks first, new seeds, both tickets' plans, empty tables with shared Units, and the real tables once | It passed the final check and would have refused the whole power rule | 14.6 | **do it** |
 
 **Wording to add or replace.**
 
@@ -1564,6 +2349,18 @@ The three that matter most are first. **Revised with section 8:** the third is n
   columns help inside 53's search: they lead on unseen tables in this search, which is another thing. Why one run on tuning tables
   stopped without a word and ran through the second time. And whether a judge by folds reaches further than one Validation part at
   1,200 rows in a search, as it did in section 10's full grid at 600.
+- **Added with section 14.** Three of the questions just above are answered there (14.1, 14.2, 14.3). What is not:
+  - *Whether the folds match 53's judge at 5,000 rows.* The tables that decided it swing by 150 points on rows no judge
+    reads. It needs a new test, which is the user's to ask for.
+  - *The final check under folds.* It reads Training's gain against Validation's rows, and folds have no Validation part.
+  - *The final check on a real table with little in it.* None of the seven had a fold where it acted.
+  - *The final check's first mark.* On ticket 01's plans at 600 and 1,200 rows it is not shown either way (-0.40, -1.30 to
+    +0.34), and the user chose it knowing that. At the gate it costs 0.09 over both sizes and 0.35 on 01's at 1,200 rows.
+  - *Whether a stricter joined-column move would pass.* The one measured slips on five tables of ticket 01's.
+  - *Why 53's search recovers less at 20,000 rows than at 10,000 with a yes in 2%,* if it does.
+  - *Something beyond a line where the lines are plain and rows share a Unit:* 4 to 6% of such tables, and nothing here
+    mends it.
+  - *The row-count traces are one draw a plan.*
 
 ## Sources
 
@@ -1579,6 +2376,11 @@ Expressions: [exhaustive symbolic regression](https://arxiv.org/abs/2211.11461) 
 ---
 
 ## Drafts of new tickets
+
+**On the numbers.** I drafted 56, 57 and 58 here before the planning session numbered its own. Its 56 and 57 are these
+drafts. Its 58 is the power rule and its 59 is what judges a small table. So in sections 1 to 13 "58" and "draft 58"
+mean my draft on two columns at once, which was never filed under that number and which 53's flags answer; from section
+14 on, "58" is the power rule.
 
 ### 56 · Running sums, so a child's fit reads no row
 
@@ -1654,7 +2456,7 @@ planted.
 
 **Limits.** At most 10,000 rows. Two processes at Idle priority.
 
-### 58 · Two columns at once, for every pair
+### Not filed, drafted as 58 · Two columns at once, for every pair
 
 Type: research
 Status: open
@@ -1689,6 +2491,227 @@ than the square of the flags.
 
 **Limits.** At most 10,000 rows, but for the scaling. Two processes at Idle priority.
 
+### 58 · Power as a stop condition, as it stands now
+
+Type: research
+Status: open. Its measuring is done on this branch (2027-01-01) and its two decisions are made; it waits for the planning session to apply what it comes to
+Blocked by: 53
+
+Design decisions · [D55](../decisions.md#d55---when-one-model-replaces-another), [D65](../decisions.md#d65---patterns-and-segments-are-looked-for-on-every-training-row), [D77](../decisions.md#d77---what-judges-a-small-table), [D78](../decisions.md#d78---power-is-asked-once-at-the-final-check)
+
+**Why this ticket exists.** The user asked for it in this research session, message by message. The planning session
+filed it as 58 from an earlier state of this draft, with D78. What follows is the ticket as it stands now, for the
+planning session to take over: the statuses, the decision, what is left, and the Comments since.
+
+**The user's decision, 2026-12-31.** Asked whether the rule should be built at the final check only and on by default, or
+dropped, with the figures below before them: **"Yes, final check only"**. Asked which level, with the two side by side:
+**"80%"**.
+
+**What the user asked for, in their words,** 2026-12-31, and what each asks of the work:
+
+| | The user | What it asks | Where it stands |
+|---|---|---|---|
+| R1 | "Is Power used at all as a termination condition? If we don't have enough power, cut the node?" | A stop on a branch that follows from power, in place of counts set by hand | Built on 53's search (`power53.py`) and measured. **Stopping steps and splits by power lowers recovery** on both sets of tables and at both levels, so the node cut is not built, by the user's decision. The rule does not stand in for 53's two counts: without them it serves something beyond a line on 12 tables with plain lines against 10, and takes twice the CPU for a yes in 2% |
+| R2 | "We can accept this as a limitation of the data instead of our design if we can show the program works better with more data." | Where the rule stops, the result says the rows were too few and how many it would take; and the same table at more rows bears it out | Borne out. The trace: 36.1 recovered at 600 rows, 95.8 at 10,000. And of 17 tables where the rule stopped the last look and named the rows, 15 serve a model of their own at the size named and 2 at the next. A sentence for the Report is proposed in 14.5 |
+| R3 | "go ahead and measure the power rule as a stop condition as a ticket. I want that to be default behavior." | A ticket; the rule on by default | This ticket. On by default was said before any result was in, and **confirmed with the results before them, for the final check only:** "Yes, final check only" |
+| R4 | "Build it and show the difference between using power to terminate and the full run condition tests we already ran." | The rule on and off on the same tables, paired | Shown on the trace at every size from 600 to 20,000 rows, on ticket 01's plans and on the 600 empty tables, for the rule with steps and splits stopped and for the final check at both levels. Picture: `06-search/power/on-off.svg`. Every run is in |
+| R5 | "That's fine if the power rule does that." (that a level of 80% throws away real steps where rows are few) | A loss on small tables is accepted as the data's limit | Recorded. The loss is not on small tables only; and on small tables no form of the rule is shown to raise recovery |
+| R6 | "Make it a toggle flag." | One switch: off is the search as it is | Built so in the research scripts (`power53.run(d, None)` is off), with the level and the places it is asked as settings of `Rule`. Proposed for the build: `suite.enough_rows`, on by default, with the level a constant of the search |
+| R7 | "I want to see if performance on a high amount of rows is deprecated. I assumed it would happen on low rows." | Is a table with many rows worse off with the rule on? | For the rule to build, the final check at 80%: **no.** It serves the same model as the search without it, with the same figure of recovered, on every one of 100 tables at each of 2,500, 5,000, 10,000 and 20,000 rows. With steps and splits stopped at 80%, which is not built: worse off at 5,000 rows (-3.5), within a point at 10,000 (-0.3) and at 20,000 (-0.2, -0.9 to +0.6), where 33 of 100 tables still changed |
+| R8 | "Make a 20k row as well" | A 20,000-row size | Done: 100 tables, the four Targets, without the rule, at 80% with steps and splits stopped, and with the final check at 80%, which changed none of them |
+
+**Question.** Should the search stop a step, a split or a replacement where the branch's Validation rows could not have
+been expected to confirm it, and say that the rows were too few? At what level, and does it cost anything where rows are
+many? It touches no product code.
+
+**The rule,** in 53's search as taken (`06-scripts/power53.py`, marks in `06-scripts/power53-marks.md`, committed at
+`d8c2d54a` before the main run):
+
+- From a step's gain on the branch's Training rows, less 2 for each constant it adds, scaled to the branch's Validation
+  rows, one formula gives the chance that Validation confirms the step. That chance is its power.
+- A step is kept only where Validation says it gains and its power reached the level. It is asked of every step of a
+  branch's own model, of a split before its parts are grown (the node cut), and at the last look.
+- Each step stopped is recorded with how many times the rows it would have taken.
+- Off is 53's search unchanged.
+
+**Measure,** rule on less rule off, paired by table:
+
+- *Many rows:* at 5,000, 10,000 and 20,000 Training rows, on 46's 25 planted plans and the four Targets: no loss, a loss
+  or not shown, by the marks.
+- *Few rows:* the same at 600, 1,200 and 2,500 rows, with how many tables are served a default and how many a model
+  worse than the average of their own rows.
+- *False finds:* on 600 tables with nothing planted or only plain lines, no more with the rule than without.
+- *The level:* a half and 80%.
+- *The two counts set by hand* (40 and 20 of the rarer outcome): whether the rule can stand in for them.
+- *"More data would do it":* where the rule names the rows a table would need, the same table at that size.
+- *Cost:* CPU with the rule over CPU without.
+
+**Tables.** The ones the runs without the rule had, on their seeds, so that on and off are paired: the row-count trace
+(first seed 5667), ticket 01's plans at 600 and 1,200 rows (5661), the empty tables of 14.2. 20,000 rows is a new draw of
+the same plans. Made data only. Sealed plans stay sealed.
+
+**Done when**
+
+- Every requirement R1 to R8 has its figures or is marked as not done, with why. *All in.*
+- The user has chosen: the rule on by default or not, and its level. *Chosen: the final check only, on by default, at
+  80%.*
+- If it is taken: its steps for 14 and 15, naming the functions to carry over; the option's name; and the sentence the
+  Report writes where the rule stopped a search for want of rows. *Written in 14.5, "What it comes to for the build".*
+
+**Limits.** 20,000 rows at most, by the user's word of 2026-12-31 ("Make a 20k row as well"); the map's limit is about
+10,000. Two processes at Idle priority. No product code, no sealed plan.
+
+**Comments**
+
+- 2026-12-31, **5,000 rows, all 100 tables,** rule on less rule off: at a half -0.74 (-1.41 to -0.19), 16 tables
+  changed; at 80% -4.99 (-8.84 to -1.92), 34 tables changed. Both are a loss by the marks. At 80% real splits and real
+  steps are stopped at this size too. At a half the whole loss was the last look stopping the set of Segments for the
+  slopes that vary, a pair the formula isn't made for.
+- 2026-12-31, **a change made after reading those tables,** commit `e0642aba`: at the last look the rule is asked only
+  against the average. The 5,000-row tables can't test it; the marks name the tables that can.
+- 2026-12-31, **that change at 5,000 rows, and 80% at 10,000,** 100 tables each: a half against the average -0.06
+  (-0.35 to +0.20), 7 tables changed, no loss, on the tables the change was made from. 80% as first written at 10,000
+  rows -2.42 (-5.18 to -0.72), a loss, of which about 210 of 242 points are the last look stopped in 15 tables. So
+  from here the 80% level runs with the last look asked only against the average too (written into the marks before any
+  table ran under it). R7 so far: at 80% the rule costs recovery at 5,000 and at 10,000 rows; at a half, with the last
+  look mended, it cost nothing at 5,000.
+- 2026-12-31, **the 80% level with the last look mended,** 100 tables a size: -3.52 (-6.79 to -0.94) at 5,000 rows, a
+  loss, 26 tables changed; -0.29 (-0.83 to +0.12) at 10,000 rows, not shown either way, 23 tables changed. What it
+  loses at 5,000 rows is real splits and real steps: two Segment splits with a yes in 2% given a power of 0.55 (-75 and
+  -65), and the failing meter, where stopping one shape sent the search down another path (-109 and -47). At 10,000
+  rows the largest losses are two splits with a yes in 2% (-17 and -14). R7: at 80% a table of 5,000 rows is worse off
+  with the rule on, and at 10,000 rows the difference is within a point. Picture: `06-search/power/on-off.svg`.
+- 2026-12-31, **20,000 rows, a number and a yes in 2%,** 25 tables each, without the rule and at 80% with the last
+  look mended, on the same table: a number -0.06 (-0.17 to +0.00), no loss; a yes in 2% +0.40 (-1.50 to +3.22), not
+  shown either way, with one table up 28.9 and one down 11.0; together +0.17 (-0.83 to +1.59), 14 of 50 changed. The
+  rule took 0.82 of the CPU the search takes without it. R7 and R8: over 5,000, 10,000 and 20,000 rows the 80% level's
+  cost fades (-3.5, -0.3, and +0.2 on the two Targets run), so a table with many rows is not seen to be worse off; the
+  other two Targets at 20,000 rows are still to come.
+- 2026-12-31, **600, 1,200 and 2,500 rows,** 100 tables a size, rule on less rule off. At a half: -0.05 (-0.77 to
+  +0.62), -1.52 (-3.00 to -0.39) and -0.31 (-0.69 to -0.04). At 80%: +4.87 (-3.01 to +15.31), -3.40 (-7.42 to -0.62)
+  and -1.15 (-2.36 to -0.26). So the rule does not help where rows are few, but for one thing: at 80% and 600 rows with
+  a yes in 2% it gains +29.55 (+0.94 to +67.27), and the tables served a model worse than the average fall from 8 of 25
+  to 2. That gain rests on few tables, two of which are one table with its columns in another order.
+- 2026-12-31, **where the rule pays and where it costs.** Split by what it stopped, all of the 80% level's gain is the
+  last look (+655 points over the 100 tables at 600 rows) and nearly all of its loss is steps and splits (-236, -280,
+  -115, -352 and -29 points at 600, 1,200, 2,500, 5,000 and 10,000 rows). At a half the steps and splits it stopped at
+  1,200 rows were real ones, given 0.40 to 0.46. So R1's "cut the node" by power costs recovery as measured; what
+  holds up is power at the last look, which is also the place that says "this table has too few rows".
+- 2026-12-31, **a third arm, written into the marks before any table that tests it was read:** `power at 0.8, last look
+  against the average`. The search is 53's unchanged; only the last look asks whether Validation had an 80% chance to
+  confirm what would stand in place of the average. Its tests are ticket 01's plans at 600 and 1,200 rows and the 600
+  empty tables, none of which I had opened. The queue was re-ordered to put it next, and the marks say how.
+- 2026-12-31, **the third arm and every other on tables not read before:** ticket 01's plans, 184 tables, rule on
+  less rule off: a half -0.73 (-1.96 to +0.11); 80% -2.97 (-4.72 to -1.48), a loss; 80% at the last look only -0.40
+  (-1.30 to +0.34). The third arm's first mark, no loss there, is **not met**: six tables changed, one up 35 and five
+  down by 67, 16, 15, 7 and 3. Its false-find mark is met: on 312 tables with nothing planted a model with at least a
+  line is served on 17 without the rule and on 1 with it; beyond a line, 1 against 2, and 9 against 10 on plain lines.
+  It is ahead of the whole 80% rule by +2.57 (+1.26 to +4.14). On the trace, which can't test it: +6.35 (-0.33 to
+  +16.09) at 600 rows, -0.35 at 1,200, nothing changed at 2,500.
+- 2026-12-31, **what this ticket's question comes to:** no form of the rule is shown to raise recovery. Stopping steps
+  and splits by power lowers it. At the last look the rule is a trade: far fewer models served on tables with nothing
+  in them, a stop on the rare model far worse than the average, and a sentence that says how many rows would do,
+  against some small true models sent back where rows are few.
+- 2026-12-31, **a fourth arm, the last look at a half,** written into the marks as a figure for choosing the level and
+  not a test, with what I expect of it; it runs last.
+- 2026-12-31, **seen in passing at 20,000 rows, for 53 and not for this ticket:** with a yes in 2%, 53's search as
+  taken recovers 84.6 where the same plans at 10,000 rows (another draw) recovered 90.4. Two tables of the failing
+  meter carry most of it: the rival without the column, served at 10,000 rows, is not served at 20,000, and the model
+  recovers 37 and -22. It is the same with the rule on. 25 tables don't show the difference to be real (-5.8, -18.3 to
+  +3.7), and I have not looked into why.
+- 2026-12-31, **the user's decision,** asked with the third arm's marks and the false-find table before them: "Yes,
+  final check only". The rule is built at the final check alone, on by default with one switch; no step and no split is
+  stopped by power. Written into the marks with the order from here and committed (`406099eb`) before any table under
+  it was read. For the planning session: D78's title, "Power stops the search", says more than the decision does; 14's
+  Comment by D78 comes out and 14 need not wait for this ticket; 15 takes the steps of 14.5.
+- 2026-12-31, **20,000 rows, all four Targets,** 100 tables, without the rule and at 80% with steps and splits stopped:
+  -0.20 (-0.90 to +0.64), not shown either way, 33 tables changed; a number -0.06, a yes in 50% -0.26, in 10% -0.87, in
+  2% +0.40. At the bar 81 with the rule and 86 without. No last look was stopped at this size; every change is a step or
+  a split, and real splits are still among them (-13.6 and -11.6 with a yes in 10%). The search without the rule
+  recovers 94.8 of a possible 99.5 and takes 58 to 128 CPU seconds a table.
+- 2026-12-31, **what is run from here,** by the marks: the final check at a half on the small sets, for the level; the
+  final check at 80% at 5,000, 10,000 and 20,000 rows, which is R7 asked of the form to be built; and a check that on a
+  table where the 80% arm stopped nothing the arm at a half serves exactly what the search without the rule serves.
+- 2026-12-31, **the final check at a half, for the level** (a figure, not a test), beside the final check at 80%, rule
+  on less rule off: the trace's 600 rows -0.02 (-0.60 to +0.54) against +6.35 (-0.33 to +16.09); 1,200 rows -0.35 for
+  both; 2,500 rows nothing for both; ticket 01's plans -0.08 (-0.42 to +0.24) against -0.40 (-1.30 to +0.34). Tables
+  with nothing planted that are served a model: 17 without the rule, 2 at a half, 1 at 80%, of 312. Tables with a true
+  plain line that are served a model: 265, 256 and 255 of 288. Only 80% stops the three tables where the plain
+  reference recovers -322 (twice) and -38; only 80% sends back a right set of Segments (-66.6) and a one model (-12.9).
+- 2026-12-31, **a count corrected:** the empty tables are 600, 312 with nothing planted, and not 599 and 311. One table
+  had been left out for lacking an arm of another measurement. No count of tables served a model changes.
+- 2026-12-31, **the check of the argument holds:** on all 967 small tables where the 80% arm stopped nothing, the arm
+  at a half serves exactly what the search without the rule serves.
+- 2026-12-31, **the user's choice of level,** asked with the two side by side: "80%". What is built is the third arm as
+  measured, `Rule(level=0.8, steps=False, splits=False, against_average=True)`. Its first mark was not met and the user
+  chose it knowing that. The arm at a half is not run at 5,000 rows and up.
+- 2026-12-31, **the rule to build at 5,000 and 10,000 rows,** 100 tables a size: no table changed at either. The same
+  model is served with the same figure of recovered on all 200. Mark 1, no loss where rows are many, is met for it at
+  both sizes. One stop was recorded at 5,000 rows (a one model given 0.79 against the average), in a reading that did
+  not decide what is served. 20,000 rows is running.
+- 2027-01-01, **the rule to build at 20,000 rows,** 100 tables: no table changed and nothing was stopped. Over 2,500,
+  5,000, 10,000 and 20,000 rows, 400 tables, the final check serves what the search without it serves. Its CPU is the
+  search's own (one table, four runs in one process: 30.2 and 29.6 seconds without, 30.2 and 30.2 with). Every run of
+  this ticket is in, and both of its decisions are made: its "Done when" is met. What is left is the planning
+  session's: D78's wording, 14's Comment, and 15's steps.
+- 2027-01-01, **the gate** (section 14.6, marks `06-scripts/gate53-marks.md`): 53's search with the final check at 80%
+  beside 53's search without it, on new seeds and on the seven real tables. Every mark is met. Real tables: no fold of
+  230 changed. Empty tables: a model served on 3 of 312 against 21. Planted tables, 1,200 and 5,000 rows: -0.04 (-0.13
+  to +0.00) on ticket 46's 297 and -0.17 (-0.40 to +0.00) on ticket 01's 184; four tables changed, all at 1,200 rows
+  with a yes in 2%.
+- 2026-12-31, **what development showed** (11 to 33 tables, seed 5660): the formula's standard error is Validation's
+  own at the median; steps it gives under a half never truly gained (0 of 9); a yes in 2% at 600 rows, where the search
+  without the rule serves a model far below the average, is mended at both levels.
+
+### For 60, as a Comment · The joined columns as one move: not taken
+
+From section 14.3. Marks: `06-scripts/deeper53-marks.md`. Results: `06-search/deeper/`. Judge a, 53's own; 58's final
+check not in it.
+
+- **With the move less without,** paired by table: ticket 46's rate and product families +1.7 (+0.8 to +2.8) on 72
+  tables, exceeds; 46's other families +1.5 (+0.4 to +3.2); all of 46's +1.6 (+0.7 to +2.8) on 290, with 128 tables at
+  the bar against 114; ticket 01's plans -0.12 (-0.28 to -0.02) on 138, worse.
+- **False finds:** 5 of 312 against 5 where nothing is planted; 11 of 288 against 10 where the lines are plain.
+- **By the marks it is not taken:** worse on ticket 01's plans (five tables lower, none higher), and one false find
+  more on plain lines. CPU 1.3 to 1.4 times.
+- **What a second try would be:** a stricter rule for keeping a joined column apart from a bend or a Segment, on new
+  seeds, with its marks first. On 46's plans the gain is a point and a half, so it may be worth one.
+- **A fault in `deeper53.py` was mended before any result was read** (a design that repeats itself in a part of a
+  split), and the run started again; `deeper53-marks.md` has it.
+
+### For 59, as a Comment · What judges a step, at 5,000 rows and the verdict
+
+From section 14.2. Marks: `06-scripts/judges53-marks.md`. Results: `06-search/judges/`.
+
+- **At 5,000 rows,** 100 planted tables of ticket 46's, the folds that choose each step again (b) less 53's own judge
+  (a): -1.2 (-5.9 to +2.6), not shown to match, at 4.2 times the CPU. On the 88 tables outside the meter that fails, b
+  is ahead by +1.5 (+0.5 to +2.5). On the meter's 12 tables it is -20.7 (-56.4 to +9.9), four tables carrying it, two
+  of them a failure on fresh rows that no judge's rows show.
+- **By the marks no judge is taken in place of a:** b exceeds a at 600 and 1,200 rows (+7.0, +4.4 to +9.8, on 382
+  tables), keeps false finds inside 5%, and is not shown to match at 5,000 rows.
+- **Left to the user, by D77:** whether to ask for a new test of b at 5,000 rows on new seeds, with the plan where the
+  meter fails only on fresh rows shown apart. It would be a second try at a mark that failed. If b were taken, the
+  final check of 58 would have to be written again for folds, and 60's run, made under a, would say nothing of the
+  move under b.
+
+### For 59, as a Comment · The same table at more rows
+
+The user, 2026-12-31: "I think our machinery is good, but it fails by default on limited validation. Test this out by
+creating a larger version of the same datasets ie more rows to see if we can trace out performances over (y) over row
+counts (x) on datasets on fixed seeds at varying row lengths." Marks: `06-scripts/rows53-marks.md`, committed at
+`e46b33e3` before the run. Results: `06-search/rows/`, with two pictures. It is written up in this report as 14.4.
+
+- **The trace,** 53's search as taken, 100 tables a size (46's 25 planted plans, four Targets, the same table at every
+  size): 36.1 recovered at 600 Training rows, 66.7 at 1,200, 81.1 at 2,500, 91.8 at 5,000, 95.8 at 10,000, of a possible
+  90.0 to 99.6. A default is served on 25, 11, 3, 0 and 0 of the 100.
+- **Is it Validation?** From 1,200 Training rows and 360 of Validation: both to 10,000 and 3,000 bring +29.1 (+22.5 to
+  +36.3); Validation alone +5.8 (+2.6 to +10.2), a fifth of that; Training alone +20.5 (+14.4 to +26.8). By the marks,
+  under a quarter: limited Validation is not the cause. For a yes in 2% Validation alone brings +0.9 and Training alone
+  +45.2.
+- **Ticket 01's plans give the same trace:** 46.7, 69.4, 81.6, 92.7 and 97.1 recovered at the five sizes, 92 tables a
+  size; a default is served on 23, 11, 2, 0 and 0 of them. From 1,200 rows to 10,000, +27.7 (+21.3 to +34.6).
+- **What it doesn't cover:** any real table, and on ticket 01's plans the two lines that grow one part alone.
+
 ---
 
 ## For the user, in plain words
@@ -1717,7 +2740,7 @@ You asked whether the tree search can be turned into a dynamic program: solve ea
   error. Ticket 53 is measuring this now.
 - **What still isn't found by any order:** things that only show when two or three columns line up, such as a problem only on a cold
   night shift. That is the largest group in the failure log. It needs a step that looks at pairs of columns at once, which can be done
-  in one pass (ticket 58).
+  in one pass (my draft on two columns at once, which ticket 53's flags have since answered).
 
 **On depth, which you asked about.**
 
@@ -1827,6 +2850,75 @@ You asked whether the tree search can be turned into a dynamic program: solve ea
 - **What I'd do:** build on ticket 53's search. Add my kind of combined column to it as one option, tested by itself.
   Before more search work, decide what judges a small table, since that, and not the search, is what holds small tables
   under your bar. Keep this test as the gate any future search has to pass.
+
+**The last test, on new tables and on real data.**
+
+- **What goes into the build from all of this is one thing:** ticket 53's search, with the final check at 80% that you
+  chose. None of the three measurements added anything else.
+- **I put that search through a last test with its pass marks written first,** beside the same search without the check.
+  It passed every mark.
+- **On the seven real datasets the check changed nothing,** in any of 230 runs. Real data carries enough signal that
+  its rows can always tell a model from a plain average, even with 193 rows.
+- **On new empty tables it again cut the models served,** from 21 of 312 to 3.
+- **Its cost showed again, and it is small:** four planted tables of 481 were sent back to the average, all with 1,200
+  rows and a yes in 2%. Nothing changed at 5,000 rows.
+- **It fixed no bad model this time.** The rare model far worse than an average, which it stopped on the earlier tables,
+  did not come up on these.
+
+**My combined columns added to ticket 53's search, which the planning session asked me to measure for you.**
+
+- **It helps on the hard tables and is not taken.** Added as one option, my combined columns recover a point and a half
+  more on the hard kind of table (290 tables), and bring 14 more of them to your bar.
+- **It fails two of the three pass marks I wrote beforehand, each narrowly.** On the plainer kind of table it is a tenth
+  of a point worse: lower on five tables of 138 and higher on none. And it finds something that isn't there on one more
+  table of 288.
+- **Why it slips:** on those five tables a combined column was taken where a simple bend or a Segment was the answer.
+- **A tighter version could be tried,** on new tables with new pass marks. That is a new piece of work, not a rerun.
+
+**What checks each step, which the planning session asked me to measure for you.**
+
+- **Today each step is checked on the Validation rows alone.** I tried four other ways. The one that mattered checks each
+  step on five folds of Training and Validation taken together, with every fold choosing the step again for itself.
+- **On small tables it recovers 7 points more** (600 and 1,200 rows, 382 tables), and it finds less on empty tables than
+  today's way does. That is the largest gain on small tables in all of this work.
+- **At 5,000 rows it had to be at least level, and it is not shown to be:** 1.2 points behind, give or take about 4. On
+  88 of the 100 tables it is a point and a half ahead. The other 12 are tables where a meter stops reading, some of them
+  only after every row the search can see, and those swing by 150 points either way whichever check is used.
+- **So by the pass marks I wrote beforehand, the check stays as it is.** I have not bent the mark.
+- **It costs four times the computing, and it changes what Validation means:** nothing would be held out of the search
+  but Confirmation.
+- **Yours to decide:** whether to run a fresh test at 5,000 rows, on new tables, with the one kind of table no check can
+  see scored apart. About three hours of one process. It is a second try at a mark that failed, so I will not run it
+  unasked.
+
+**More rows, and power as a stop, which you asked for.**
+
+- **More rows do it.** The same 100 hard tables recover 36 at 600 rows, 67 at 1,200, 81 at 2,500, 92 at 5,000 and 96 at
+  10,000. So the machinery works, and small tables are the data's limit.
+- **It is not mainly the Validation rows.** From 1,200 rows, giving a table more Validation rows alone brings 6 points;
+  more Training rows alone brings 20; both bring 29. The search needs more rows to find things, more than it needs them
+  to check things.
+- **Power was not used anywhere.** Two counts set by hand stood where it would be. I built the rule with a switch and
+  ran it on and off on the same tables.
+- **"Cut the node" costs.** Stopping a step or a split because its rows had too little chance of confirming it lowers
+  what is recovered at every size up to 5,000 rows, at both levels tried. At 20,000 rows it changed a third of the
+  tables and is not shown to cost nothing. Inside the search, a step the check rows confirm is real more often than
+  not, even when its chance beforehand was only 4 to 8 in 10. So this is not built.
+- **Asked once, at the final check, it is a trade, and you chose it.** It does not raise what is recovered. On 312
+  tables with nothing in them, a model is served on 17 without it and on 1 with it. It stops the rare model that is far
+  worse than a plain average. It sends back a few small true models on small tables. And it lets the Report say: too
+  few rows to tell, and about this many would do.
+- **"More data would do it" held where I could check it.** In all 17 tables where the rule named the rows needed, the
+  same table at that size, or the next, was served a model of its own.
+- **It can't replace the two counts.** Without them, false finds went from 10 to 12 on tables with only straight lines,
+  and the computing doubled where a yes is rare.
+- **The level is 80%, which you chose** with the two side by side. Both levels cut the models served on empty tables
+  from 17 to 1 or 2. 80% also stops the rare model that is far worse than a plain average (three small tables where a
+  yes is rare), and for that it sends back two more true small models. A half changes almost nothing in what is
+  recovered, and lets that rare bad model through. On the tables run, neither is shown to be better than the other in
+  what is recovered.
+- **With many rows it changes nothing.** At 2,500, 5,000, 10,000 and 20,000 rows the final check served the same model
+  as the search without it on every one of 400 tables, and it takes no extra computing.
 
 **What I'd ask you to decide:** whether choices inside the search may be judged on rows held out of Training instead of on Validation.
 It would stop the two ways from wearing Validation out, and for a number Target it is free. It changes "chosen on Validation", so it is

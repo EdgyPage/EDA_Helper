@@ -2,7 +2,7 @@
 
 Type: task
 Status: open
-Blocked by: 14, 31, 32, 51, 53, 58
+Blocked by: 14, 31, 32, 51, 53, 58, 61
 
 Design decisions · [D36](../decisions.md#d36---q1), [D38](../decisions.md#d38---q3), [D39](../decisions.md#d39---q4), [D40](../decisions.md#d40---q5), [D41](../decisions.md#d41---q6)
 
@@ -68,3 +68,4 @@ A new module for the router, `steps_explore_model_leaderboards.py`, `steps_explo
 - 2026-12-31, by [D76](../decisions.md#d76---the-search-is-built-from-53s) and [D77](../decisions.md#d77---what-judges-a-small-table): the proof is 1.28 (53). The rival without the column leaned on most is kept beside the answer and named in the Report, and doesn't replace it yet. What judges is 59's. No rule serves the better of two searches.
 - 2026-12-31, by the user's decision in [D78](../decisions.md#d78---power-is-asked-once-at-the-final-check), the power rule is at the final check only: it is asked once, where the served model is chosen: against the average, on by default, with one switch. Where it stops a model, the Report says the rows are too few and about how many it would take. The level is 80%.
 - 2027-01-01: 58 is done. Its [Answer](58-power-as-a-stop-condition.md#answer) holds the steps for this ticket, the option's proposed name (`suite.enough_rows`), the Report's sentence and the tests.
+- 2027-01-01, from the research session, by the user's word there ("Make it a ticket, add it to the map near the front"): **[61](61-enough-rows-and-the-split-as-settings.md) builds the power question ahead of this ticket:** its two settings, the formula's one function, the Run log's row and the Report's sentence. What is left here is to keep the question where the served model is chosen: at each call where the average is what stands, and for what is served at the very end (step 1 of 58's Answer). Nothing else of it is built here.

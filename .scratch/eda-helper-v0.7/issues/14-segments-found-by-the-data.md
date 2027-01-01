@@ -61,3 +61,5 @@ A new module beside `segments.py`, `steps_explore_search.py`, `run_log/actions.p
 - 2026-12-31, by the user's decision in [D78](../decisions.md#d78---power-is-asked-once-at-the-final-check), the power rule is at the final check only: nothing of it is built here. No step and no split is stopped for want of power.
 
 - 2027-01-01, from 58, **to look into before this is built:** with a yes in 2%, 53's search recovers 84.6 at 20,000 rows and 90.4 on the same plans at 10,000, another draw. Two tables whose meter fails carry most of it: the rival without the column is served at 10,000 rows and not at 20,000. 25 tables don't show the difference to be real. 53's two counts (40 and 20 of the rarer outcome) stay: power doesn't stand in for them.
+
+- 2027-01-01: 59 is closed. One Validation part judges every step, as 53 has it, and nothing is built for folds.

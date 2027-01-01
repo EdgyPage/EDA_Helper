@@ -722,6 +722,7 @@ The user, 2026-12-31: "I'll have to think about the small model issue seeing as 
 - **The first figures are the user's way** ([judges.py](research/06-search/judges.py)): with the same rows, five folds over Training and Validation tell a planted effect far more often than one Validation part, and are falsely sure less. The table is in [59](issues/59-what-judges-a-small-table.md).
 - **What that doesn't show:** there the two models were fixed beforehand. In a search Training chose the step, so its rows may judge it only if the choice is made again without them.
 - [59](issues/59-what-judges-a-small-table.md) measures it inside 53's search. **The choice stays the user's,** and 14 and 15 wait for it. Confirmation is left alone whatever is chosen.
+- **Answered, 2027-01-01:** one Validation part stays the judge ([59](issues/59-what-judges-a-small-table.md#answer)). The user closed the research: "You're done here and you showed what I wanted to show." Training rows are the larger want on a small table.
 
 ## D78 - Power is asked once, at the final check
 
@@ -737,3 +738,4 @@ The user, 2026-12-31, in the research session: "Is Power used at all as a termin
 - **The level is 80%,** chosen by the user the same night with the two side by side ("80%"). Neither is shown to recover more than the other. Only 80% stops a model far worse than the average.
 
 - **Measured whole,** 2027-01-01: at 2,500, 5,000, 10,000 and 20,000 rows the final check at 80% changed no table of 400, and it costs no computing. 58 is done, and its steps are 15's.
+- **Built now, as settings.** The user, 2027-01-01, in the research session: "Design the power rule, power rule only on last step, and the training/validation split as configurable parameters in the program setup and let's close this issue out. Make it a ticket, add it to the map near the front, and we can let the other session build it." [61](issues/61-enough-rows-and-the-split-as-settings.md) is that ticket: a switch and a level in the Run file, beside the split's shares, which are a setting already. It is built ahead of 15, which keeps it. The level becomes a setting, 0.8 by default, where it was a constant.

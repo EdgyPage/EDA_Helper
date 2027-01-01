@@ -1,10 +1,18 @@
 # 59 · What judges a small table
 
 Type: research
-Status: open
+Status: resolved
 Blocked by: 53
 
 Design decisions · [D55](../decisions.md#d55---when-one-model-replaces-another), [D65](../decisions.md#d65---patterns-and-segments-are-looked-for-on-every-training-row), [D77](../decisions.md#d77---what-judges-a-small-table)
+
+## Answer
+
+**One Validation part stays the judge,** by the marks and by the user's word of 2027-01-01 ("You're done here and you showed what I wanted to show").
+
+- *Small tables want Training rows first.* On the same tables, from 1,200 Training rows and 360 of Validation, more of both bring 29 points, more Training alone 21, and more Validation alone 6.
+- *Folds, each step chosen again in each,* recover 7 more at 600 and 1,200 rows, with false finds held. At 5,000 rows they aren't shown to match (-1.2, -5.9 to +2.6), for about four times the computing. They aren't built, and the fresh test wasn't run.
+- *For the Report,* 61 says where the rows are too few to tell, and about how many would do.
 
 ## Question
 
@@ -64,3 +72,6 @@ One Validation part judges every step of the search. On a small table, or where 
   - Four tables carry that shortfall, those whose meter fails only on fresh rows, after every row a search can see. Without them it is +1.2 (-0.4 to +2.9). That was seen after the result, so it isn't a pass.
   - Folds take about four times the computing, leave only Confirmation unread by the search, and 58's final check would have to be written again for them.
   - **For the user:** one fresh test at 5,000 rows on new tables, with that plan scored apart by a mark written first, or the judge stays. The ticket is open for that answer alone.
+- 2027-01-01, from the research session: **the fresh test was not run, and the judge stays.** Told that by the marks the judge stays one Validation part unless they wanted the test run, the user said: "You're done here and you showed what I wanted to show", and asked for the power rule and the split to be built as settings ([61](61-enough-rows-and-the-split-as-settings.md)). I read that as the answer this ticket was open for. Closing it, and freeing 14 and 15 of it, is the maintainer's.
+
+- 2027-01-01, maintainer: closed, by the user's word above. 14 and 15 no longer wait for it.
