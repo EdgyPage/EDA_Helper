@@ -86,3 +86,4 @@ the same plans. Made data only. Sealed plans stay sealed.
   without the rule serves a model far below the average, is mended at both levels.
 - 2026-12-31, maintainer: filed from the research session's draft. The user's words were checked against what they typed there. The 5,000-row figures are the research session's and haven't been computed again yet.
 - 2026-12-31, **the user's decision: "Yes, final check only"** ([D78](../decisions.md#d78---power-stops-the-search)). The marks for what is run from here are on the branch at `406099eb`: the final check at a half on the small tables, and at 80% from 5,000 to 20,000 rows. What is left is the level, the steps for 15, the option's name and the Report's sentence.
+- 2026-12-31, **the level is 80%,** by the user. The rule to build is the branch's `Rule(level=0.8, steps=False, splits=False, against_average=True)`. The final check at 80% is still being run at 5,000, 10,000 and 20,000 rows.
