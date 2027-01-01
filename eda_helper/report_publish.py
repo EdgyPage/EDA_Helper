@@ -64,6 +64,7 @@ from .rules import sentence_of
 from .run_log import read_log
 from .run_log.log import write_log
 from .run_log.register import write_register
+from .performance_log import write_performance_log
 from .run_log.trace import REPORT_STEP, write_trace
 from .run_file import hash_of_file
 from .run_summary import (REQUIREMENTS_FILE, VERSIONS_FILE, requirements_text,
@@ -168,6 +169,7 @@ def _write_reproduction(packet: Path, inputs: StepInputs, plan: report.ReportPla
     else:
         write_log(packet, log)
         write_register(packet, log, packet.parents[1].name)
+        write_performance_log(packet, log, packet.parents[1].name)
         replay_html = write_replay_scripts(packet, log, links,
                                            workflow=content["workflow"])
         # The packet is in the Report's new folder, inside the run's.

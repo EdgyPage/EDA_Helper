@@ -480,13 +480,8 @@ def _filter_html(name: str, rows: list[LogRow]) -> str:
     values = {getattr(row, name) for row in rows} - {""}
     if name == "column":
         values.update(chain.from_iterable(map(_columns_of, rows)))
-    options = ['<option value="">all</option>']
-    for value in sorted(values):
-        shown = _in_words(value) if name == "action" else value
-        options.append(f'<option value="{page.escaped_text(value)}">'
-                       f"{page.escaped_text(shown)}</option>")
-    return (f'<label>{FILTERS[name]} <select data-filter="{name}">{"".join(options)}</select>'
-            "</label> ")
+    return page.filter_html(name, FILTERS[name], {
+        value: _in_words(value) if name == "action" else value for value in sorted(values)})
 
 
 # --- Each model's life ------------------------------------------------------------------------

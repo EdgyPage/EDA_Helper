@@ -535,7 +535,7 @@ def assert_topic_order(written: Written, targets: Iterable[str]) -> None:
         ("model_selection", selection),
         ("model_evaluation", ["evaluation"]),
         ("segments_and_leads", ["segments", "leads"]),
-        ("confirmation", ["confirmation"]),
+        ("confirmation", ["confirmation", "performance-log"]),
     ):
         path = report_checks.topic_path(written.report_file.parent, key)
         anchors = re.findall(r'<section id="([^"]+)">', topic_text(path))

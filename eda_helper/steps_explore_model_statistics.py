@@ -23,8 +23,10 @@ from .clean_dataset import CONFIRMATION, PARTS, TRAINING, VALIDATION
 from .fit_numbers import fits_of
 from .intervals import resamples_of
 from .model_cards import model_id_of
+from .performance_log import ceilings_of, profiles_of
 from .raw_statistics import (
-    STANDARD, Outcomes, Policy, Served, scored_rows_of, served_statistics_of, statistics_of,
+    STANDARD, Outcomes, Policy, Served, scored_rows_of, served_statistics_of,
+    squared_misses_of, statistics_of,
 )
 from .records import ArtifactData, LogRow, StepInputs, StepResult
 from .run_log import record_action
@@ -32,6 +34,7 @@ from .run_log.log import numbered_name_of
 from .run_log.statistics import (
     CATEGORY_PREDICTIONS, CONFIRMATION_PREDICTIONS, KEPT_PREDICTIONS,
 )
+from .run_plan import BASELINE_ROW
 from .steps_explore import SEED, _table_artifact
 from .steps_explore_model_costs import (
     COST_DECISION, _cost_classes_of, _cost_matrix_of, _cost_units_of, _decision_rows_of,
@@ -158,20 +161,22 @@ def _scored_statistics_of(rows: ModelRows, scores: ModelScores, numbers: Mapping
 
 
 def _log_fit(log: list[LogRow], target: str, population: str, number: int,
-             statistics: dict[str, object]) -> None:
-    """Add the row of the fit `number`'s `statistics` on the rows of the branch `population`."""
+             statistics: dict[str, object], **more: object) -> None:
+    """Add the row of the fit `number`'s `statistics` on the rows of the branch `population`,
+    with any parameter the row may fill (`more`)."""
     record_action(log, "statistics_kept", target=target, model=numbered_name_of(number),
                   reason=f"Fit {number} was scored on these {statistics['part'].capitalize()} "
                          "rows.",
                   parameters={"fit": number, "set": "", "population": population, "route": "",
-                              **statistics})
+                              **statistics, **more})
 
 
 def _log_set(log: list[LogRow], rows: ModelRows, scores: ModelScores,
-             numbers: Mapping[str, int], priced: _Priced | None, frozen: list[LogRow]) -> None:
+             numbers: Mapping[str, int], priced: _Priced | None, frozen: list[LogRow],
+             ceilings: Mapping[int, dict[str, object]] | None = None) -> None:
     """Add the rows of the set the search ended with, if the `frozen` rows of a log hold one of
     this Target and its fit is in `scores`: one of all it served, and one of each branch that
-    served, under each policy its fit has."""
+    served, under each policy its fit has, with its fit's own of the `ceilings`, where given."""
     settled = [row.parameters for row in frozen
                if row.action == "set_frozen" and row.target == rows.target]
     names = {number: name for name, number in numbers.items() if name in scores.predictions}
@@ -188,6 +193,7 @@ def _log_set(log: list[LogRow], rows: ModelRows, scores: ModelScores,
     is_priced = priced is not None and priced.model == name
     outcomes = _outcomes_at(rows, scores.positions, priced.columns if is_priced else None)
     is_scored = scored_rows_of(outcomes, predicted)
+    more = {} if ceilings is None else {"ceiling": ceilings[fallback]}
     policies = [STANDARD]
     if is_priced:
         policies.append(priced.policy)
@@ -202,7 +208,8 @@ def _log_set(log: list[LogRow], rows: ModelRows, scores: ModelScores,
                 parameters={"fit": None, "set": held["set"], "population": branch,
                             "route": route,
                             **_parameters_of(statistics, rows, scores.part,
-                                             scores.positions, is_scored)})
+                                             scores.positions, is_scored),
+                            **more})
 
 
 def add_model_statistics(inputs: StepInputs, profile: dict[str, object], rows: ModelRows,
@@ -226,14 +233,16 @@ def add_model_statistics(inputs: StepInputs, profile: dict[str, object], rows: M
 
 
 def add_category_statistics(rows: ModelRows, scores: ModelScores, fits: list[FittedModel],
-                            branch: Branch, leader: FittedModel | None, result: StepResult
-                            ) -> None:
+                            branch: Branch, leader: FittedModel | None, result: StepResult,
+                            *, beside_all_rows: dict[str, float | None] | None = None) -> None:
     """Add to `result` the raw statistics of each fit made for a category's `branch`, on that
     category's rows alone, as `add_model_statistics` adds those of every row, and the
-    predictions of its `leader`, the one that has a Model card."""
+    predictions of its `leader`, the one that has a Model card. `beside_all_rows` is that
+    model's miss and the all-rows model's on the rows both can predict (`paired_misses_of`)."""
     numbers = {fit.name: fit.number for fit in fits if fit.number is not None}
     _log_fits(result.log_rows, rows.target, fits_of(rows.target, branch=branch.identifier),
-              _scored_statistics_of(rows, scores, numbers, None), scores.part)
+              _scored_statistics_of(rows, scores, numbers, None), scores.part,
+              leader=None if leader is None else leader.number, beside_all_rows=beside_all_rows)
     if leader is not None and leader.name in numbers:
         kept = _predictions_table_of(rows, scores, {leader.name: numbers[leader.name]})
         result.artifacts.append(replace(
@@ -242,10 +251,12 @@ def add_category_statistics(rows: ModelRows, scores: ModelScores, fits: list[Fit
 
 
 def _log_fits(log: list[LogRow], target: str, fits: list[dict[str, object]],
-              scored: Iterator[tuple[int, dict[str, object]]], scored_part: str) -> None:
+              scored: Iterator[tuple[int, dict[str, object]]], scored_part: str, *,
+              leader: int | None = None,
+              beside_all_rows: dict[str, float | None] | None = None) -> None:
     """Add the rows of the statistics of each of `fits`, on each part it was scored on: on
     `scored_part` those that `scored` gives of it, where it does, and else as the search last
-    scored it."""
+    scored it. The row there of the fit `leader` has its `beside_all_rows`, where given."""
     judged: dict[int, list[dict[str, object]]] = {}
     for number, statistics in scored:
         judged.setdefault(number, []).append(statistics)
@@ -255,27 +266,58 @@ def _log_fits(log: list[LogRow], target: str, fits: list[dict[str, object]],
         if number in judged:
             kept[scored_part] = judged[number]
         for part in PARTS:
+            more = {}
+            if beside_all_rows is not None and (number, part) == (leader, scored_part):
+                more = {"beside_all_rows": beside_all_rows}
             for statistics in kept.get(part, []):
-                _log_fit(log, target, fit["branch"], number, statistics)
+                _log_fit(log, target, fit["branch"], number, statistics, **more)
+
+
+def paired_misses_of(rows: ModelRows, positions: np.ndarray, predicted: np.ndarray,
+                     all_rows_predicted: np.ndarray) -> dict[str, float | None]:
+    """What the log holds of a category's model beside the all-rows model: each one's summed
+    squared miss on the `rows` at `positions`, which both predict, weighted where they are."""
+    outcomes = _outcomes_at(rows, positions)
+    counted = np.ones(len(positions)) if outcomes.weights is None else outcomes.weights
+    return {name: json_number_of(counted @ squared_misses_of(outcomes, values))
+            for name, values in (("squared_error", predicted),
+                                 ("all_rows_squared_error", all_rows_predicted))}
 
 
 def add_confirmation_statistics(inputs: StepInputs, profile: dict[str, object], branch: Branch,
                                 rows: ModelRows, scores: ModelScores,
                                 cards: list[dict[str, object]], result: StepResult) -> None:
     """Add to the Confirmation step's `result` the raw statistics and the predictions there of
-    each model of `scores` that has one of the `cards`, and the statistics of the set the models
-    step ended with. The models of a run from before fits had numbers have none."""
+    each model of `scores` that has one of the `cards`, with how much of the most that could be
+    predicted it does predict, and the statistics of the set the models step ended with. The
+    models of a run from before fits had numbers have none."""
     numbers = _carded_numbers_of(cards, rows.target, scores)
     if not numbers:
         return
     models = inputs.earlier["models"]
     priced = _priced_of(inputs, profile, rows, scores, models)
+    ceilings = _ceilings_on(rows, scores, numbers)
     for number, statistics in _scored_statistics_of(rows, scores, numbers, priced):
-        _log_fit(result.log_rows, rows.target, branch.identifier, number, statistics)
+        _log_fit(result.log_rows, rows.target, branch.identifier, number, statistics,
+                 ceiling=ceilings[number])
     # A Checkpoint from before the run log holds no rows of one.
     frozen = [] if models.log_rows is None else models.log_rows
-    _log_set(result.log_rows, rows, scores, numbers, priced, frozen)
+    _log_set(result.log_rows, rows, scores, numbers, priced, frozen, ceilings)
     result.artifacts.append(_predictions_table_of(rows, scores, numbers))
+
+
+def _ceilings_on(rows: ModelRows, scores: ModelScores, numbers: Mapping[str, int]
+                 ) -> dict[int, dict[str, object]]:
+    """`performance_log.ceilings_of` each model of `scores` that `numbers` has, by its number.
+    Two rows are alike where every Predictor offered to the Target is."""
+    positions = scores.positions
+    (baseline,) = set(scores.table.loc[scores.table["row"] == BASELINE_ROW, "model"])
+    offered = {name: rows.predictors[name][positions] for name in rows.predictor_sets["full"]}
+    return ceilings_of(
+        _outcomes_at(rows, positions),
+        {number: scores.predictions[name] for name, number in numbers.items()},
+        scores.predictions[baseline], profiles_of(offered, len(positions)), seed=SEED,
+        level=rows.level)
 
 
 def _carded_numbers_of(cards: list[dict[str, object]], target: str, scores: ModelScores

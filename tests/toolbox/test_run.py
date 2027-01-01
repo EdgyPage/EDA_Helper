@@ -2486,10 +2486,10 @@ def test_a_run_gone_on_from_the_models_step_equals_a_new_run_file_for_file(
 
 
 # What differs between two runs of one Run file: each run's own times, memory and sittings, and
-# its log and the register made from it, which keep what it decided and tried before the Run
-# file changed.
+# its log and the register and performance log made from it, which keep what it decided and
+# tried before the Run file changed.
 OWN_RECORDS = ("run-summary", "run-step-times", "confirmation-openings", "run-plan-estimate",
-               "run-log", "model-register")
+               "run-log", "model-register", "performance-log")
 
 
 def by_identifier(text: str, identifiers: dict[str, str]) -> str:

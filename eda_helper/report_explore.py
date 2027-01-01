@@ -38,6 +38,7 @@ from .report_explore_leaderboards import (
 from .report_explore_models import _checks_html, _design_html, _evaluation_html, _models_html
 from .report_explore_node_gains import _graph_columns_html
 from .report_explore_opening import _linked_columns_html, _opening_html, _run_plan_html
+from .report_explore_performance import performance_log_html
 from .report_explore_pruning import _collinearity_html, _overlap_html, _ruled_out_html
 from .report_explore_read import _eligible_html, _read_html
 from .report_explore_segments import _lead_findings, _leads_html, _segments_html
@@ -47,6 +48,7 @@ from .report_explore_shared import (
     _measure_words, _openings_count_of, _openings_sentence, _partners_of,
 )
 from .report_topics import NO_HYPOTHESIS_REASON, setting_reason
+from .performance_log import log_of
 from .run_plan import BLANKET_SOURCE
 from .segments import SEGMENT_TEST_METHOD, ranked_rows_of
 from .run_file import fits_models, target_name
@@ -439,6 +441,7 @@ def segments_and_leads(inputs: StepInputs, links: report.ReportLinks) -> list[Se
 def confirmation(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
     inputs = _with_openings_said(inputs, links)
     claims = _claims_by_table(inputs.earlier[CONFIRMATION].claims)
+    log = None if links.log is None else log_of(links.log)
     parts = []
     for profile in _profiles_of(inputs):
         views = _views_of(links, profile)
@@ -446,6 +449,10 @@ def confirmation(inputs: StepInputs, links: report.ReportLinks) -> list[Section]
         parts.append(_part(str(profile["target"]), "confirmation", "The Confirmation part",
                            _confirmation_html(inputs, links, profile, views, claims),
                            headline=None if chosen is None else chosen.headline))
+        performance = performance_log_html(links, log, str(profile["target"]))
+        if performance:
+            parts.append(_part(str(profile["target"]), "performance-log",
+                               "Every model side by side", performance))
     return report_shared_topics.confirmation(parts)
 
 

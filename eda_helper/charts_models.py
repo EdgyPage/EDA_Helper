@@ -15,6 +15,7 @@ from .charts_distributions import (
     in_units_of, label_width, legend_marks, line_mark, nice_range, no_values_chart, px,
     row_label, side_title, source_line_of, svg_start, x_axis, x_of, y_axis, y_of,
 )
+from .performance_log import SEARCHES
 from .records import ArtifactData, CostCurve, LearningCurve, ModelCurve, SearchPath
 from .text import number_text
 from .wording import count_of, level_words
@@ -30,7 +31,9 @@ MODEL_CHART_CSS = """\
 .model-chart .interval{stroke:var(--reference);stroke-width:1.5}
 .model-chart .chosen{stroke:var(--series-2);stroke-width:2}
 .model-chart .half{stroke:var(--reference);stroke-width:1.5;stroke-dasharray:5 4}
-.model-chart .kept{fill:var(--series-2)}"""
+.model-chart .kept{fill:var(--series-2)}
+.model-chart .point.black-box{fill:var(--surface);stroke:var(--series-2);stroke-width:1.5}
+.model-chart .point.both{fill:var(--series-3)}"""
 CSS = [MODEL_CHART_CSS]
 _MEAN_PREDICTION = "Mean prediction"
 _INDIVIDUAL = "Individual predictions"
@@ -296,6 +299,46 @@ def node_gains_chart(gains: pd.DataFrame, target: str, artifact_id: str, *, scor
                  data_table=page.data_table(data), css=[FRAME_CSS, BARS_CSS, *CSS],
                  x_title=x_title, y_title="Node", series=["Gain"], legend=[],
                  source_line=source)
+
+
+def signal_recovered_chart(table: pd.DataFrame, target: str, artifact_id: str, *,
+                           drawn_for: DrawnFor) -> Chart:
+    """How much of the best gain found each model of `target` has, by how many Predictors it
+    reads: a dot for each row of `table`, rows of the performance log on Confirmation, that has
+    a `share_of_best`, at its `size`, in the look of the `search` it came from."""
+    known = table[table["share_of_best"].notna()]
+    x_title, y_title = "Predictors read", "Share of the best found, at most (%)"
+    data = pd.DataFrame({"Model": known["full_name"], x_title: known["size"],
+                         y_title: known["share_of_best"], "Search": known["search"]}
+                        ).reset_index(drop=True)
+    searches = [name for name in SEARCHES if (data["Search"] == name).any()]
+
+    def marks(frame: Frame) -> list[str]:
+        parts = []
+        for row in data.to_dict("records"):
+            words = (f"{row['Model']}; {x_title}: {number_text(row[x_title])}, "
+                     f"{y_title}: {number_text(row[y_title])}, Search: {row['Search']}")
+            parts.append(f'<circle class="point {row["Search"]}" '
+                         f'cx="{px(x_of(frame, row[x_title]))}" '
+                         f'cy="{px(y_of(frame, row[y_title]))}" r="4">'
+                         f"<title>{page.escaped_text(words)}</title></circle>")
+        return parts
+
+    legend = None
+    if len(searches) > 1:
+        # A legend's dot isn't one of the models'.
+        legend = [(f'<rect class="point {name}" x="8" y="-4" width="8" height="8" rx="4"/>',
+                   f"Search: {name}") for name in searches]
+    caption = ("Each dot is a model checked on Confirmation: how many Predictors it reads, and "
+               "its gain over the baseline as a percent of the best gain of any model there. "
+               "Above 0, the share is an estimate that tends to read too high, so read it as "
+               "at most. Below 0, the model did worse than the baseline. The figure's n counts "
+               "models.")
+    source = _summary_source(drawn_for, data[[x_title, y_title]], artifact_id)
+    return _chart(artifact_id, f"Signal recovered by model size, {target}", x_title, y_title,
+                  source, caption, "Each model's gain over the baseline beside the best gain",
+                  len(data), data, [0, *data[x_title]], [0, 100, *data[y_title]], marks,
+                  series=searches, legend=legend)
 
 
 def _gain_marks(frame: Frame, name: str, row: dict[str, object], middle: float,

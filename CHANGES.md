@@ -73,6 +73,14 @@ comes first. The version is the one `eda_helper/version.txt` names.
   both. The column `fit-8` is the model in the files named `model-8`.
   They hold rows of your data, so keep them local.
 - **A Replay script works out those counts and sums again,** and names each that differs.
+- **The Data packet's new `performance-log.csv` sets every model side by side,** on Training, Validation
+  and Confirmation: its measures, how far it beats the baseline and the all-rows model (the one the run
+  settled on from every row), and why any empty cell is empty. The Report shows it for each Target as a table to filter and sort.
+- **It estimates how much of the signal each model recovered.** No model can predict the noise in a
+  Target, so a low score may be nearly all there is to find. The share of the best gain any model found
+  reads too high, so it is given as "at most". Where enough rows repeat the same Predictor values,
+  the share of the estimated ceiling is given too, as a range. Where either can't be told, the log
+  says so. Neither changes a score or chooses a model.
 - **The older names still work.** `run.model()` takes the model and its Predictors as before,
   not the number, and `run.build_scripts()` takes a number or the identifier. A run from
   before 0.7 keeps its names, and its models and scripts still open.
