@@ -73,7 +73,8 @@ from .clean_dataset import LEFT_OUT_COLUMN, PART_COLUMN
 from .cleaning import clean_function_of
 from .encodings import (identifier_length_of, identifier_prefix_of, target_encoding_of)
 from .features import (CLIPPING_QUANTILES, _SPLINE_KNOT_COUNT, _bin_numbers, _spline_basis,
-                       distinct_columns_of, term_cross_products_of)
+                       distinct_columns_of, flag_cells_of, flag_read_of,
+                       term_cross_products_of)
 from .group_features import (group_aggregates, lagged_features,
                              training_group_means_and_deviations)
 from .interactions import RuleCondition, _saved_category_codes, rule_indicator_of
@@ -107,7 +108,7 @@ from .suite_transforms import (_arithmetic_combination_of, _box_cox_of, _commone
                                _days_since, _joint_codes_of, _slopes_by_level, _yeo_johnson_of,
                                fitted_power_of, numbers_of, ranked_training_levels_of,
                                smeared_means, straightened_columns_of, straightened_values_of,
-                               training_centers_of, zero_flag_of)
+                               training_centers_of)
 from .survival import COX_TIES, _harrell_c, durations_of
 from .text_features import basic_features_of, fit_bag_of_words, fit_tfidf
 from .units import SECONDS, keyed_rows_of
@@ -836,7 +837,23 @@ def add_missing_mark(columns: dict[str, pd.Series], *, name: str, source: str) -
 
 def add_zero_flag(columns: dict[str, pd.Series], *, name: str, source: str) -> None:
     """Add 1 where the number `source` is zero, and 0 elsewhere."""
-    columns[name] = pd.Series(zero_flag_of(numbers_of(columns[source])))
+    columns[name] = pd.Series(flag_read_of(numbers_of(columns[source])))
+
+
+def add_flag_above(columns: dict[str, pd.Series], *, name: str, source: str, cut: float
+                   ) -> None:
+    """Add 1 where the number `source` is above `cut`, and 0 elsewhere. A value equal to `cut`
+    counts as not above it."""
+    columns[name] = pd.Series(flag_read_of(numbers_of(columns[source]), cut))
+
+
+def add_flags_together(columns: dict[str, pd.Series], *, name: str, sources: list[str],
+                       cuts: dict[str, float]) -> None:
+    """Add one category with a level for each way the yes/no columns and numbers `sources`
+    meet, missing a side of its own. Each number is cut in two at its value in `cuts`, and one
+    equal to it counts as not above it."""
+    values = {source: numbers_of(columns[source]) for source in sources}
+    columns[name] = pd.Series(flag_cells_of(sources, values, cuts))
 
 
 def add_clipped(columns: dict[str, pd.Series], split: dict[str, object], *, name: str,
@@ -1272,8 +1289,8 @@ def prepare_rows(columns: dict[str, pd.Series], split: dict[str, object], *, tar
     A row whose own cell is missing here, as in a changed Raw data file, is left out too.
     `unpooled` are categories that keep every level, and `features` says whether the run made
     any Predictor, which changes how its models number the levels. `tested` are the
-    interactions the search tried and kept, which keep every level too, numbered as they first
-    appear."""
+    interactions and sets of flags the search tried and kept, which keep every level too,
+    numbered as they first appear."""
     values, units, present = targets_and_units_of(columns, target, unit)
     classes = []
     if isinstance(columns[target].dtype, pd.CategoricalDtype):

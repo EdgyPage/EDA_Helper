@@ -26,6 +26,7 @@ from .run_file import read_run_file
 from .run_log.log import columns_matched_by, sources_of_link
 from .steps_prepare import DUPLICATES_ID, REPEATED_KEY_PREFIX, _is_going_ahead
 from .suite_models import NUMBER_TYPES
+from .suite_transforms import is_yes_no_column
 
 # The steps of a Replay script that a predicting one has nothing in place of, and those that
 # change a category's levels, before which its new levels are noted.
@@ -445,7 +446,7 @@ def _new_levels_step_of(model: ReplayedModel, columns: dict[str, pd.Series],
     seen = {}
     for name in names:
         if (name not in columns or not isinstance(columns[name].dtype, pd.CategoricalDtype)
-                or columns[name].cat.categories.dtype.kind == "b"
+                or is_yes_no_column(columns[name])
                 or model.features.get(name, {}).get("kind") == "quantile bins"):
             continue
         levels = training_levels_of(columns, name, training)

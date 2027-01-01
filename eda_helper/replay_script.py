@@ -285,6 +285,16 @@ STEPS = {step.function.__name__: step for step in (
         "Add whether the number is zero, as 1 or 0, beside the number itself, since zero can "
         "be a case of its own, such as no order at all."),
     _columns_step(
+        functions.add_flag_above,
+        "Add whether the number is above a cut, as 1 or 0, beside the number itself. The run "
+        "took its median on Training rows as the cut, given here in full. A value equal to it "
+        "counts as not above it."),
+    _columns_step(
+        functions.add_flags_together,
+        "Add one category with a level for each way a few columns meet, which count only "
+        "together. The run found them, and the cut of each number among them, on Training "
+        "rows, so they are given here. A value equal to a cut counts as not above it."),
+    _columns_step(
         functions.add_group_count,
         "Add how many Training rows the row's group has. It is missing where the group is.",
         "columns, split"),

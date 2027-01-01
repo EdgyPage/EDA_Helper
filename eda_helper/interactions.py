@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Container, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from hashlib import sha256
 from itertools import combinations
@@ -1329,6 +1329,17 @@ def _residuals_of(target: np.ndarray, bins: dict[str, np.ndarray],
         chances = np.clip(target - residuals, 0, 1)
         residuals = target - chances
     return residuals
+
+
+def missed_by_each_alone_of(target: np.ndarray, predictors: Mapping[str, np.ndarray],
+                            categories: Container[str], *, is_binary: bool) -> np.ndarray:
+    """What the Target's numbers `target` (0 and 1 where `is_binary`) differ from the sum of
+    what each of the `predictors` says of them alone, in ranges of a number and by the levels of
+    `categories`: what only several together can say, and noise."""
+    bins = {name: _category_bins_of(pd.Series(values)) if name in categories
+            else _number_bins_of(np.asarray(values, dtype=np.float64))
+            for name, values in predictors.items()}
+    return _residuals_of(target, bins, is_binary)
 
 
 def _fast_score_of(first: np.ndarray, second: np.ndarray, residuals: np.ndarray) -> float:

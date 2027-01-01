@@ -407,6 +407,14 @@
      "off",
      "on"
     ],
+    "median_flags": [
+     "off",
+     "on"
+    ],
+    "flags_together": [
+     "off",
+     "on"
+    ],
     "interactions": [
      0,
      10,

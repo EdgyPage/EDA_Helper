@@ -2203,9 +2203,10 @@ def _target_searches_of(suite: dict[str, object], sizes: dict[str, float], roles
         made_features = (planned_features or {}).get(target, 0)
         stage_options = {}
         if models:
-            stage_options = _stage_options_of(suite, target_type, holding[0].columns[target],
-                                              len(predictors), made_features,
-                                              (summary_lists or {}).get(target, []))
+            stage_options = _stage_options_of(
+                suite, target_type, holding[0].columns[target], len(predictors), made_features,
+                (summary_lists or {}).get(target, []),
+                has_median_flag=_has_median_flag(holding[0], predictors))
         searches.append(_TargetSearch(
             target=target, target_type=target_type, models=models,
             screens=(list(SCREEN_METHODS) if models
@@ -2553,12 +2554,14 @@ def has_rare_class(counts: np.ndarray) -> bool:
 
 
 def _stage_options_of(suite: dict[str, object], target_type: str, values: pd.Series,
-                      predictor_count: int, made_features: int, summary_lists: list[str]
-                      ) -> dict[str, list[str]]:
+                      predictor_count: int, made_features: int, summary_lists: list[str], *,
+                      has_median_flag: bool) -> dict[str, list[str]]:
     """Each stage's options the search can try for a Target of `target_type` with `values` and
-    `predictor_count` Predictors, `made_features` rote features beside them, and
-    `summary_lists`, those of its lists that add a linked dataset's summary: two or more, as far
-    as `suite` and the data say before the run. The missing values stage has none yet."""
+    `predictor_count` Predictors, `made_features` rote features beside them, `summary_lists`,
+    those of its lists that add a linked dataset's summary, and whether a number among them has
+    a flag above its median (`has_median_flag`): two or more, as far as `suite` and the data say
+    before the run. The missing values stage has none yet, and the flags at zero and those that
+    count only together aren't counted."""
     not_tried = {search.PINNED_LIST}
     not_tried.update(name for name in SUMMARY_LISTS if name not in summary_lists)
     if target_type not in NUMBER_TYPES:
@@ -2569,6 +2572,8 @@ def _stage_options_of(suite: dict[str, object], target_type: str, values: pd.Ser
     options = {}
     if made_features:
         options["rote_features"] = ["off", "on"]
+    if has_median_flag:
+        options[moves.MEDIAN_FLAGS_STAGE] = ["off", "on"]
     if kept and predictor_count > 1:
         options["interactions"] = interaction_options_of(kept)
     options[search.PREDICTORS_STAGE] = listed
@@ -2577,6 +2582,25 @@ def _stage_options_of(suite: dict[str, object], target_type: str, values: pd.Ser
             and has_rare_class(values.value_counts().to_numpy())):
         options[moves.CLASS_BALANCE_STAGE] = ["none", *methods]
     return options
+
+
+def _has_median_flag(dataset: _Dataset, predictors: list[str]) -> bool:
+    """Whether the search would offer a flag above the Training median of a number column of
+    `dataset` among the `predictors`: one with moves.FEWEST_FLAGGED Training rows on each side,
+    and more than two values, since a flag of a column of two says what the column does. The
+    search also drops a flag that repeats another column, which is known only once the rows are
+    made."""
+    for name in predictors:
+        if (dataset.types.get(name) not in NUMBER_TYPES
+                or len(dataset.columns[name]) < 2 * moves.FEWEST_FLAGGED):
+            continue
+        values = numbers_of(dataset.columns[name])[dataset.in_training]
+        cut = features.median_cut_of(values)
+        if cut is None or len(np.unique(values[np.isfinite(values)])) <= 2:
+            continue
+        if moves.has_both_sides(features.flag_read_of(values, cut)):
+            return True
+    return False
 
 
 def _stage_sizes_of(target_sizes: dict[str, float]) -> dict[str, float]:

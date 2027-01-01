@@ -1,7 +1,7 @@
 """The moves explore's guided search tries (`moves.Move`), each with what it offers a branch and
 why, what a model reads with it, and how a later step makes it again: missing values, rote
-features, zero flags, interactions, Predictor lists, class balance and straightening.
-`steps_explore_search.MOVES` gives their order.
+features, flags beside the columns, interactions, Predictor lists, class balance and
+straightening. `steps_explore_search.MOVES` gives their order.
 """
 
 from __future__ import annotations
@@ -13,18 +13,19 @@ from itertools import chain
 import numpy as np
 import pandas as pd
 
-from . import screens, search
+from . import features, screens, search
 from .artifacts import artifact_id_of, artifact_of
 from .augmentation import OVERSAMPLING
 from .branch import Branch
 from .clean_dataset import TRAINING
 from .fit_numbers import LIST_SCREEN
-from .interactions import saved_interaction_of
+from .interactions import missed_by_each_alone_of, saved_interaction_of
 from .links import NUMBER_SUMMARIES, SUMMARY_LISTS
-from .model_cards import RoteFeature, with_interaction_columns, with_zero_flags
+from .model_cards import RoteFeature, with_flags, with_interaction_columns
 from .moves import (
-    CLASS_BALANCE_STAGE, FEWEST_ZEROS, PREDICTORS_STAGE, PREPARATION_STAGE, ZERO_FLAGS_STAGE,
-    Move, Offer, Reads, Start, can_straighten,
+    CLASS_BALANCE_STAGE, FEWEST_FLAGGED, FLAGS_TOGETHER_STAGE, MEDIAN_FLAGS_STAGE,
+    PREDICTORS_STAGE, PREPARATION_STAGE, ZERO_FLAGS_STAGE, Move, Offer, Reads, Start,
+    can_straighten, has_both_sides,
 )
 from .records import ArtifactData, Proposal, StageComparison, StepInputs
 from .refusals import Refused, refuse
@@ -41,9 +42,9 @@ from .steps_explore_search_fits import _with_duplicates_grouped
 from .suite_models import (
     CHANCE_TYPES, NUMBER_TYPES, ModelRows, fit_with_warnings, model_row, with_numbers_beside,
 )
-from .suite_transforms import ZERO_FLAG, numbers_of, straightening_power_of, zero_flag_of
-from .text import number_text
-from .wording import count_of
+from .suite_transforms import is_yes_no_column, numbers_of, straightening_power_of
+from .text import number_text, percent_text
+from .wording import count_of, joined_as_list
 
 
 ROTE_FEATURES_WORDS = (
@@ -133,59 +134,133 @@ class RoteFeatures(Move):
             or [name for name in reads.start.lists[EVERY_PREDICTOR] if name not in features]))
 
 
-class ZeroFlags(Move):
-    """Whether to read a flag beside each number column that says where it is zero. The number
-    itself stays."""
+class _Flags(Move):
+    """Whether to read flags made from the columns, beside them: a kind says which in `added`
+    and `alone`, finds them (`_flags_of`), and says why they are worth trying (`_why`). A model
+    reads a flag wherever it reads every column the flag is made from."""
 
-    name = ZERO_FLAGS_STAGE
-    words = ("whether to read a flag beside each number column with enough zeros, 1 where the "
-             "column is zero")
     plain = NO_FLAGS
     kept_option = NO_FLAGS
     reads_every_row = True
     is_silent_when_idle = True
+    added: str
+    alone: str
+
+    def _flags_of(self, start: Start) -> tuple[list[RoteFeature], list[tuple[str, str]]]:
+        """The flags to offer, and an option and why for each that could not be made."""
+        raise ValueError(f"The move {self.name} doesn't say what its flags are.")
+
+    def _why(self, flags: list[RoteFeature]) -> str:
+        """Why these `flags` are worth trying."""
+        raise ValueError(f"The move {self.name} doesn't say why its flags are tried.")
 
     def offer(self, start: Start) -> Offer | None:
-        flags, refused = _zero_flags_of(start)
+        flags, refused = self._flags_of(start)
         if not flags:
             return Offer(refused=refused)
-        saved = [feature.saved() for feature in flags]
-        flag_by_column = {feature.sources[0]: feature.names[0] for feature in flags}
-        sources = start.interaction_sources | {
-            flag: [name] for name, flag in flag_by_column.items()}
+        saved = [flag.saved() for flag in flags]
+        made = {flag.names[0]: list(flag.sources) for flag in flags}
+        sources = start.interaction_sources | made
         return Offer(
-            options=[NO_FLAGS, WITH_FLAGS], refused=refused,
-            rows=with_zero_flags(start.rows, start.columns, saved),
-            saved={"zero_flags": saved, "interaction_sources": sources},
-            made={"zero_flags": flag_by_column, "interaction_sources": sources},
-            reason=(f"{count_of(len(flags), 'number column')} of the dataset "
-                    f"{'has' if len(flags) == 1 else 'have'} at least {FEWEST_ZEROS} zeros on "
-                    "the Training rows, which can be a case of their own"))
+            options=[NO_FLAGS, WITH_FLAGS], refused=refused, reason=self._why(flags),
+            rows=with_flags(start.rows, start.columns, saved),
+            saved={self.name: saved, "interaction_sources": sources},
+            made={"flags": start.flags | {self.name: made}, "interaction_sources": sources})
 
     def options_left(self, start: Start, options: Sequence[str]) -> list[str]:
-        """Both where a number column with a flag is left, else none."""
-        is_left = any(name in start.zero_flags for name in start.lists[EVERY_PREDICTOR])
+        """Both where every column of a flag is left, else none."""
+        left = set(start.lists[EVERY_PREDICTOR])
+        is_left = any(left.issuperset(sources)
+                      for sources in start.flags.get(self.name, {}).values())
         return list(options) if is_left else []
 
     def leave(self, reads: Reads, option: str) -> Reads:
         if option != WITH_FLAGS:
             return reads
-        flags = reads.start.zero_flags
+        read = set(reads.predictors)
+        place = reads.predictors.index
+        flags_after = {}
+        for flag, sources in reads.start.flags[self.name].items():
+            if read.issuperset(sources):
+                flags_after.setdefault(max(sources, key=place), []).append(flag)
         predictors = []
         for name in reads.predictors:
-            predictors += [name, flags[name]] if name in flags else [name]
+            predictors += [name, *flags_after.get(name, [])]
         return replace(reads, predictors=predictors)
 
     def replay(self, rows: ModelRows, columns: dict[str, pd.Series], saved: dict[str, object]
                ) -> ModelRows:
-        return with_zero_flags(rows, columns, saved.get("zero_flags", []))
+        return with_flags(rows, columns, saved.get(self.name, []))
 
     def reason_of(self, model: str, _option: str, _losses: dict[str, float]) -> str:
-        return kept_no_flags_reason(model)
+        return kept_no_flags_reason(model, flags=self.added, alone=self.alone)
 
     def comparison_of(self, model: str, alternative: str, gain: PairedGain,
                       losses: dict[str, float], measure: str) -> StageComparison:
-        return flags_comparison_of(model, alternative, gain, losses, measure)
+        return flags_comparison_of(model, alternative, gain, losses, measure, flags=self.added,
+                                   alone=self.alone)
+
+
+class ZeroFlags(_Flags):
+    """Whether to read a flag beside each number column that says where it is zero."""
+
+    name = ZERO_FLAGS_STAGE
+    words = ("whether to read a flag beside each number column with enough zeros, 1 where the "
+             "column is zero")
+    added = "a flag beside each number column that says where it is zero"
+    alone = "the numbers alone"
+
+    def _flags_of(self, start: Start) -> tuple[list[RoteFeature], list[tuple[str, str]]]:
+        return _number_flags_of(start, features.ZERO_FLAG, "is_zero", "says where it is zero")
+
+    def _why(self, flags: list[RoteFeature]) -> str:
+        return (f"{count_of(len(flags), 'number column')} of the dataset "
+                f"{'has' if len(flags) == 1 else 'have'} at least {FEWEST_FLAGGED} zeros on "
+                "the Training rows, which can be a case of their own")
+
+
+class MedianFlags(_Flags):
+    """Whether to read a flag beside each number column that says where it is above its median
+    on the Training rows."""
+
+    name = MEDIAN_FLAGS_STAGE
+    words = ("whether to read a flag beside each number column, 1 where the column is above "
+             "its median on the Training rows")
+    added = "a flag beside each number column that says where it is above its Training median"
+    alone = "the numbers alone"
+
+    def _flags_of(self, start: Start) -> tuple[list[RoteFeature], list[tuple[str, str]]]:
+        return _number_flags_of(start, features.MEDIAN_FLAG, "above_median",
+                                "says where it is above its median")
+
+    def _why(self, flags: list[RoteFeature]) -> str:
+        return (f"{count_of(len(flags), 'number column')} of the dataset may have a level of "
+                "its own above its median. Nothing has tested that yet")
+
+
+class FlagsTogether(_Flags):
+    """Whether to read the set of two or three flags that count only together, found in what
+    each Predictor alone leaves unsaid of the Target (`features.flags_together_of`), as one more
+    category of every way they meet. A model reads each level as it is: a split that groups
+    levels would take them from this category."""
+
+    name = FLAGS_TOGETHER_STAGE
+    words = ("whether to read two or three flags that count only together as one category, "
+             "with a level for each way they meet")
+    added = "one category of the flags that count only together"
+    alone = "the columns alone"
+
+    def _flags_of(self, start: Start) -> tuple[list[RoteFeature], list[tuple[str, str]]]:
+        return _flags_together_of(start)
+
+    def _why(self, flags: list[RoteFeature]) -> str:
+        sources = list(flags[0].sources)
+        none = "neither" if len(sources) == 2 else "none"
+        return (f"On the Training rows, {joined_as_list(sources)} seem to say something "
+                f"together about the Target that {none} of them says alone. The search "
+                f"compared {number_text(flags[0].parameters['looks'])} combinations of "
+                "columns, and where no columns count only together it offers one in at most "
+                f"{percent_text(features.LARGEST_CHANCE, whole_bare=True)} of datasets")
 
 
 class Interactions(Move):
@@ -372,11 +447,12 @@ def _number_columns_of(start: Start) -> list[str]:
             if name not in made and name not in start.rows.levels]
 
 
-def _zero_flags_of(start: Start) -> tuple[list[RoteFeature], list[tuple[str, str]]]:
-    """The flag that says where each number column is zero, for each with FEWEST_ZEROS zeros on
-    the Training rows, and as many other values. One that parts the Training rows as a column
-    the models read does, or another flag, tells them nothing new, so it isn't made; one whose
-    name another column has is refused."""
+def _number_flags_of(start: Start, kind: str, suffix: str, says: str
+                     ) -> tuple[list[RoteFeature], list[tuple[str, str]]]:
+    """The flag of a `kind` beside each number column, at zero or above its Training median, for
+    each with FEWEST_FLAGGED Training rows on both sides. One that parts the Training rows as a
+    column the models read does, or another flag, tells them nothing new, so it isn't made; one
+    whose name another column has is refused, with what it `says`."""
     rows = start.rows
     training = _part_positions_of(rows, TRAINING)
     partings_read = {_parting_key_of(values[training]) for values in rows.predictors.values()}
@@ -386,20 +462,58 @@ def _zero_flags_of(start: Start) -> tuple[list[RoteFeature], list[tuple[str, str
         if name not in start.columns:
             # The mark of a fill, which is only 0 and 1.
             continue
-        flag = zero_flag_of(numbers_of(start.columns[name])[training])
-        zeros = int(flag.sum())
+        values = numbers_of(start.columns[name])[training]
+        parameters = {}
+        if kind == features.MEDIAN_FLAG:
+            cut = features.median_cut_of(values)
+            if cut is None:
+                continue
+            parameters = {"threshold": cut}
+        flag = features.flag_read_of(values, parameters.get("threshold"))
         parting = _parting_key_of(flag)
-        if min(zeros, len(flag) - zeros) < FEWEST_ZEROS or parting in partings_read:
+        if not has_both_sides(flag) or parting in partings_read:
             continue
         partings_read.add(parting)
-        flag_name = f"{name}_is_zero"
+        flag_name = f"{name}_{suffix}"
         if flag_name in taken:
-            refused.append((WITH_FLAGS, f"{name} gets no flag that says where it is zero: "
-                                        f"another column is named {flag_name}."))
+            refused.append((WITH_FLAGS, f"{name} gets no flag that {says}: another column is "
+                                        f"named {flag_name}."))
             continue
-        flags.append(RoteFeature(kind=ZERO_FLAG, sources=(name,), names=(flag_name,),
-                                 parameters={}))
+        flags.append(RoteFeature(kind=kind, sources=(name,), names=(flag_name,),
+                                 parameters=parameters))
     return flags, refused
+
+
+def _flags_together_of(start: Start) -> tuple[list[RoteFeature], list[tuple[str, str]]]:
+    """The set of flags that count only together, for a Target that is a number or yes/no, from
+    every Training row. The columns are the dataset's own: a rote feature repeats one."""
+    rows = start.rows
+    is_yes_no_target = len(rows.classes) == 2
+    if rows.target_type not in NUMBER_TYPES and not is_yes_no_target:
+        return [], []
+    training = _part_positions_of(rows, TRAINING)
+    listed = [name for name in rows.predictor_sets[EVERY_PREDICTOR]
+              if name not in start.features]
+    yes_no = {name: numbers_of(start.columns[name])[training] for name in listed
+              if name in start.columns and is_yes_no_column(start.columns[name])}
+    numbers = {name: numbers_of(start.columns[name])[training]
+               for name in _number_columns_of(start) if name in start.columns}
+    if len(yes_no) + len(numbers) < 2:
+        return [], []
+    missed = missed_by_each_alone_of(
+        rows.values[training], {name: rows.predictors[name][training] for name in listed},
+        rows.levels, is_binary=is_yes_no_target)
+    found = features.flags_together_of(
+        missed, numbers, yes_no, None if rows.units is None else rows.units[training])
+    if found is None:
+        return [], []
+    name = f"{'_'.join(found.columns)}_together"
+    if name in {rows.target, *rows.predictors, *start.columns}:
+        return [], [(WITH_FLAGS, f"{joined_as_list(list(found.columns))} count only together "
+                                 f"but get no category: another column is named {name}.")]
+    return [RoteFeature(kind=features.FLAGS_TOGETHER, sources=found.columns, names=(name,),
+                        parameters={"cuts": found.cuts, "looks": found.looks,
+                                    "chance": found.chance})], []
 
 
 def _parting_key_of(values: np.ndarray) -> bytes | None:

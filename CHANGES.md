@@ -97,6 +97,13 @@ comes first. The version is the one `eda_helper/version.txt` names.
   no orders at all. Where a number column has at least 20 zeros, the search tries a flag beside it, such
   as `orders_is_zero`, and keeps it only where Validation shows it better. `suite.pin` names the
   choice `zero_flags`, `"off"` or `"on"`. The Replay script makes the flag again.
+- **Explore can read a flag that says where a number is above its median,** such as
+  `orders_above_median`, beside the number itself. The median is the Training rows', and a value equal
+  to it counts as not above it. `suite.pin` names the choice `median_flags`.
+- **Explore looks for flags that count only together:** two or three yes/no columns, or a number cut in
+  two with another, that say little alone. It offers the clearest set as one more category, with a level
+  for each way they meet. `suite.pin` names the choice `flags_together`. Both new choices are `"off"` or
+  `"on"`, kept only where Validation shows them better, and the scripts make them again.
 - **A power is fitted on every Training row,** where 0.6 read a sample of 200,000. A column no power
   can be fitted to stays as it is and the run log says why, where 0.6 stopped the run. The Replay
   script of an earlier run still fits its powers on 0.6's sample.

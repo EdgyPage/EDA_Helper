@@ -57,14 +57,16 @@ from test_suite_models import model_rows
 from explore_searches import (FAMILY_STAGE, GRID_STEP, PATH_TABLE, RUNGS_TABLE, Recorded,
                               SEARCH_PROFILE, SMALL_BUDGET, STAGES_TABLE, StoppedSearch,
                               board_in, card_json_of, family_stage_of, family_study,
-                              few_directions_rows, gate_record, mixed_study,
-                              neighbourhood_study, patch_where_read, path_item, path_text,
+                              few_directions_rows, gate_record,
+                              leave_out_median_flags, mixed_study, neighbourhood_study,
+                              patch_where_read, path_item, path_text,
                               plain_rows, planted_screens, predictor_list_study,
                               predictors_stage_of, rare_class_inputs, recorded_search,
                               screen_giving, searched, searching_run, stage_fits_counted,
                               through_confirmation, trials_of, ungated_interaction_study,
                               with_test_grid, yes_no_list_study)
-from explore_searches import screens_keep_nothing, without_screens  # noqa: F401 (fixtures)
+from explore_searches import (  # noqa: F401 (fixtures)
+    screens_keep_nothing, without_median_flags, without_screens)
 
 
 # --- The guided search: the plain fit beside the search's candidates --------------------------
@@ -594,7 +596,9 @@ def budgeted_search(folder: Path, monkeypatch: pytest.MonkeyPatch, *, fits: int,
                                   split_date=None)
     inputs.run_file["suite"]["only"] = ["linear_svr"]
     # One Predictor leaves no interactions, and every list that keeps it is the full list, so
-    # no stage has two options to compare and the halving has the whole budget.
+    # without the median's flags no stage has two options to compare and the halving has the
+    # whole budget.
+    leave_out_median_flags(monkeypatch)
     with fewer_resamples():
         result = search_with_fits_at(inputs, fits)()
     assert path_item(result, STAGES_TABLE).empty
@@ -2415,6 +2419,7 @@ def test_a_list_worse_by_more_than_one_standard_error_is_not_the_smallest(
             == found["loss_less_best_high"] == 0)
 
 
+@pytest.mark.usefixtures("without_median_flags")
 def test_the_sizes_and_the_smallest_lists_make_no_fit_of_their_own(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     planted_screens(monkeypatch, {"mutual_information": SIGNAL_NAMES})

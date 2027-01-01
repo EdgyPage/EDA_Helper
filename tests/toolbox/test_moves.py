@@ -30,11 +30,11 @@ from explore_walks import fewer_resamples
 from test_steps_explore import _rote_feature_inputs, _rote_feature_rows
 
 
-# The moves in the order the search tries them, which makes a column's zero flag before the
+# The moves in the order the search tries them, which makes a column's flags before the
 # ratios and a curve last: their names are the stages' in the record, the Checkpoints and the
 # Report.
-MOVE_NAMES = ["missing_values", "rote_features", "zero_flags", "interactions", "predictors",
-              "class_balance", "preparation"]
+MOVE_NAMES = ["missing_values", "rote_features", "zero_flags", "median_flags", "flags_together",
+              "interactions", "predictors", "class_balance", "preparation"]
 NOTHING_KEPT = FitCheckpoints(run_folder=None)
 
 # The made-up move below: the column it adds, and what it says of itself.
@@ -373,6 +373,10 @@ def test_a_resumed_search_finds_what_a_run_before_the_moves_saved(
     monkeypatch.setattr(steps_explore_model_rows.DesignFingerprints, "of", design_of)
     monkeypatch.setattr(checkpoints.ModelsCheckpoints, "write", noted)
     monkeypatch.setattr(paths, "toolbox_version", lambda: "0.7")
+    # The median's flags are offered to nearly every run, so one saved before them does search
+    # again. Every other move leaves what it saved as it was.
+    monkeypatch.setattr(steps_explore_search, "MOVES", tuple(
+        move for move in steps_explore_search.MOVES if move.name != moves.MEDIAN_FLAGS_STAGE))
     inputs = move_study(tmp_path, target_type=target_type, models=("knn", "shallow_tree"),
                         interactions=1)
     folder = tmp_path / "run"

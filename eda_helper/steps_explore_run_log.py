@@ -38,7 +38,7 @@ from .run_log.log import (columns_matched_by, linked_columns_matched_by, names_b
                           settled_text, sources_of_link)
 from .run_plan import KNOWN_TIMES_ID, LEAKAGE_CHECKS_ID, SEARCH_PLAN_ID, column_types_of
 from .run_summary import software_versions
-from .moves import PREPARATION_STAGE
+from .moves import PREPARATION_STAGE, flags_made_by
 from .search import EVERY_PREDICTOR, budget_minutes_of, budget_text, loss_name_of
 from .search_comparisons import AS_IS
 from .split import unit_codes_for
@@ -57,7 +57,6 @@ from .suite_models import (
     ELASTIC_NET_FOLDS, QUANTILE_SAMPLE_ROWS, SVM_C, SVR_C, SVR_EPSILON, TREE_LEAF_ROWS,
     TIME_TO_EVENT, TREE_LEAF_SHARE, ModelRows, TimeToEventFit,
 )
-from .suite_transforms import ZERO_FLAG
 from .text import number_text
 from .wording import as_sentence, count_of, joined_as_list
 
@@ -75,8 +74,9 @@ _LEARNED_BY_UNIT = ("target encoding", features.BAG_OF_WORDS, features.TFIDF)
 # The kinds of feature made only where the Run file asks for them.
 _ASKED_FOR = ("days between dates", "holidays", "lags and rolling windows", features.TFIDF,
               features.SITES_WITHIN, features.LOCATION_CLUSTERS)
-# The settings of a feature that the Study or the Toolbox gave it. The rest of its parameters
-# were learned on Training rows, which a script learns again.
+# The settings of a feature that the Study or the Toolbox gave it, and where a number is cut for
+# a flag, which is exact here since the Report rounds it. The rest of its parameters were
+# learned on Training rows, which a script learns again.
 _GIVEN_SETTINGS = ("threshold", "length", "dates", "pairs", "stop_words", "radius_km", "sites",
                    "cuts")
 
@@ -614,9 +614,9 @@ def _sources_of_what_was_made(profile: dict[str, object], setup: dict[str, objec
 
 
 def _made_predictors_of(setup: dict[str, object]) -> list[dict[str, object]]:
-    """Each Predictor explore made from one column, with its recipe: the rote features, then the
-    zero flags the search offered."""
-    return [*setup.get("features", []), *setup.get("search", {}).get("zero_flags", [])]
+    """Each Predictor explore made that no interaction is, with its recipe: the rote features,
+    then the flags the search offered."""
+    return [*setup.get("features", []), *flags_made_by(setup.get("search", {}))]
 
 
 def _feature_sources_of(item: dict[str, object], profile: dict[str, object]) -> list[str]:
@@ -668,7 +668,9 @@ def _log_features(log: list[LogRow], inputs: StepInputs, profile: dict[str, obje
     groups_copies = units_with_copies_of(inputs.study_folder, profile, setup) is not None
     for item in _made_predictors_of(setup):
         fitted = item["parameters"]
-        evidence = MODELS_PROFILE if item["kind"] == ZERO_FLAG else FEATURE_TABLE
+        evidence, says = FEATURE_TABLE, ""
+        if item["kind"] in features.FLAG_KINDS:
+            evidence, says = MODELS_PROFILE, f" {features.flag_text_of(item)}"
         settings = _feature_settings_of(item, inputs.run_file)
         if item["kind"] in _LEARNED_BY_UNIT:
             settings |= {"unit": profile["split_unit"], "groups_copies": groups_copies}
@@ -680,7 +682,7 @@ def _log_features(log: list[LogRow], inputs: StepInputs, profile: dict[str, obje
                                       "names": item["names"], "settings": settings,
                                       "fills_its_source": "source_fill" in fitted},
                           reason=f"Made from {joined_as_list(list(item['sources']))} "
-                                 f"({item['kind']}), so a model can read it.{whose}")
+                                 f"({item['kind']}), so a model can read it.{says}{whose}")
 
 
 def _who_settled(name: str, decided: dict[str, Decision], *, is_named: bool) -> tuple[str, str]:
@@ -696,8 +698,8 @@ def _who_settled(name: str, decided: dict[str, Decision], *, is_named: bool) -> 
 
 def _feature_settings_of(item: dict[str, object], run_file: dict[str, object]
                          ) -> dict[str, object]:
-    """The settings of the feature `item` that no Training row gives: those it was given, and
-    how many bins, clusters or words were asked for."""
+    """The settings of the feature `item` the log gives (`_GIVEN_SETTINGS`), and how many bins,
+    clusters or words were asked for."""
     kind, fitted = item["kind"], item["parameters"]
     settings = {name: fitted[name] for name in _GIVEN_SETTINGS if name in fitted}
     if kind == "quantile bins":

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from itertools import chain
 
 import numpy as np
 import pandas as pd
@@ -25,21 +26,44 @@ from .suite_models import CHANCE_TYPES, ModelRows, ScoreRefusal
 # The moves' names that other modules read. A move's options are the choices `suite.pin` allows
 # for it, by the pin's key.
 STAGE_PINS = {"missing_values": "fills", "rote_features": "features",
-              "zero_flags": "zero_flags", "interactions": "interactions",
+              "zero_flags": "zero_flags", "median_flags": "median_flags",
+              "flags_together": "flags_together", "interactions": "interactions",
               "predictors": "predictors",
               "class_balance": "weights", "preparation": "preparation"}
 PREDICTORS_STAGE = "predictors"
-# The flag beside each number column that says where it is zero.
+# The flags a model may read beside a number column: where it is zero, where it is above its
+# Training median, and the category of a few flags that count only together. What each made is
+# in the search's record under its stage.
 ZERO_FLAGS_STAGE = "zero_flags"
-# The fewest zeros a number column has on the Training rows, and other values, for that flag:
-# what a flag is worth is a mean over the rows of each kind.
-FEWEST_ZEROS = 20
-# What its two options are, as the Report and the Data packet say it.
-ZERO_FLAGS_MEANING = (
-    f"on gives the model a flag beside each number column with at least {FEWEST_ZEROS} zeros "
-    f"and {FEWEST_ZEROS} other values in the Training part: 1 where the column is zero, and 0 "
-    "elsewhere. The number itself stays. off reads the numbers alone, and is kept unless on is "
-    "shown better.")
+MEDIAN_FLAGS_STAGE = "median_flags"
+FLAGS_TOGETHER_STAGE = "flags_together"
+# The fewest Training rows a flag has on each of its two sides: what it is worth is a mean over
+# the rows of each.
+FEWEST_FLAGGED = 20
+# What the two options of each are, as the Report and the Data packet say it.
+FLAGS_MEANING = {
+    ZERO_FLAGS_STAGE: (
+        "on gives the model a flag beside each number column with at least "
+        f"{FEWEST_FLAGGED} zeros and {FEWEST_FLAGGED} other values in the Training part: 1 "
+        "where the column is zero, and 0 elsewhere. The number itself stays. off reads the "
+        "numbers alone, and is kept unless on is shown better."),
+    MEDIAN_FLAGS_STAGE: (
+        "on gives the model a flag beside each number column with at least "
+        f"{FEWEST_FLAGGED} Training rows above its median and {FEWEST_FLAGGED} others: 1 where "
+        "the column is above that median, and 0 elsewhere. A value equal to the median counts "
+        "as not above it. The number itself stays. off reads the numbers without these flags, "
+        "and is kept unless on is shown better."),
+    FLAGS_TOGETHER_STAGE: (
+        "on gives the model one more category, with a level for each way two or three flags "
+        "meet: yes/no columns, or numbers cut in two, where a value equal to the cut counts as "
+        "not above it. The columns themselves stay. off reads the columns alone, and is kept "
+        "unless on is shown better.")}
+
+
+def flags_made_by(search: dict[str, object]) -> list[dict[str, object]]:
+    """What every flag the search offered is made from (`RoteFeature.saved`), from its record
+    `search`. One of an earlier version has no flags."""
+    return list(chain.from_iterable(search.get(stage, []) for stage in FLAGS_MEANING))
 # Only a Target of classes has a class balance to choose.
 CLASS_BALANCE_STAGE = "class_balance"
 # In this one each model that straightening can change compares, by its own scores, its number
@@ -75,6 +99,13 @@ def stage_options_of(target_type: str) -> dict[str, list[str]]:
     return options
 
 
+def has_both_sides(flag: np.ndarray) -> bool:
+    """Whether a `flag` as a model reads it, 1 or 0 by Training row, has FEWEST_FLAGGED rows on
+    each side: the least a search offers."""
+    flagged = int(flag.sum())
+    return min(flagged, len(flag) - flagged) >= FEWEST_FLAGGED
+
+
 def can_straighten(model: str) -> bool:
     """Whether `model` has a preparation to choose: one whose predictions straightening a
     column can change, and that was measured with it."""
@@ -95,12 +126,12 @@ class Start:
 
     The rest is what the moves made (`Offer.made`), which `Move.leave` reads: `features`, the
     rote features the plain fit made; `interactions`, each interaction's columns, best first by
-    the screen, and `interaction_sources`, the columns each of those, and each zero flag, is
-    made from, by its name; `zero_flags`, the flag beside each number column that has one, by
-    the column; `lists`, each Predictor list by name, `missing_lists`, why each other one isn't
-    there, `screened`, what each Predictor screen that ran found, and `screen_notes`, what to
-    know of how they ran; and `powers`, the power that straightens each skewed number column of
-    the dataset, learned once on every Training row."""
+    the screen, and `interaction_sources`, the columns each of those, and each flag, is made
+    from, by its name; `flags`, the columns each flag is made from, by the flag's name, under
+    the stage that offers it; `lists`, each Predictor list by name, `missing_lists`, why each
+    other one isn't there, `screened`, what each Predictor screen that ran found, and
+    `screen_notes`, what to know of how they ran; and `powers`, the power that straightens each
+    skewed number column of the dataset, learned once on every Training row."""
 
     rows: ModelRows
     columns: dict[str, pd.Series]
@@ -111,7 +142,7 @@ class Start:
     listed_by_pins: list[str | None] | None = None
     blanket_source: ArtifactData | None = None
     features: frozenset[str] = frozenset()
-    zero_flags: dict[str, str] = field(default_factory=dict)
+    flags: dict[str, dict[str, list[str]]] = field(default_factory=dict)
     interactions: list[list[str]] = field(default_factory=list)
     interaction_sources: dict[str, list[str]] = field(default_factory=dict)
     lists: dict[str, list[str]] = field(default_factory=dict)
