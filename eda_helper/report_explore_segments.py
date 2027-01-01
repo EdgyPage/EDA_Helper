@@ -260,7 +260,8 @@ def _leads_html(links: report.ReportLinks, profile: dict[str, object],
     target = str(profile["target"])
     shown = ["<p>A Lead is a place for qualitative research, not a finding. "
              "A shared gap gives a Lead when every model with a Segment table misses by "
-             "measurably more in the Segment than overall. "
+             "measurably more in the Segment than overall. For a yes/no Target, it must also "
+             "be more than the model's own chances would give. "
              "Its sentence names each check it "
              "didn't pass. Beside it: the share of its gap that boosted trees on the "
              "Predictors close (a share of 0.5 or more means a column checked may explain it; "

@@ -65,8 +65,9 @@ parts too.
 
 ## Going further
 
-A ratio's spread can be wide when its denominator is often small; its skew may then lead to a
-transform Proposal of its own, made from the new column alone.
+A ratio's spread can be wide when its denominator is often small; it can then be skewed.
+prepare proposes no transform for that. explore's guided search tries the column as it is and
+straightened.
 
 ## Sources
 

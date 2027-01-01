@@ -146,7 +146,7 @@ _Avoid_: axis, dimension, cluster column
 
 **Lead**:
 A Segment to investigate because all models with Segment tables miss by measurably more
-there than overall, or because adding interactions reduces one model's median miss there
+there than overall (for a yes/no Target, by more than their own chances would give), or because adding interactions reduces one model's median miss there
 and closes at least half its gap with the overall median miss. In explore the shared gap
 check uses the top five models on each Validation Leaderboard, or all if fewer, and needs
 at least two models.
@@ -441,6 +441,14 @@ date or a category's frequency.
 A Predictor beside a number column that is 1 where the column is zero and 0 elsewhere, a missing
 value included. The search offers it, and the number itself stays.
 _Avoid_: zero indicator, zero dummy
+
+**Median flag**:
+A Predictor beside a number column that is 1 where the column is above its median on the Training
+rows and 0 elsewhere, a missing value included. The search offers it, and the number itself stays.
+
+**Flags together**:
+One category made from two or three flags that count only together, with a level for each way they
+meet. A flag here is a yes/no column, or a number cut in two.
 
 **Interaction feature**:
 A Predictor made from two Predictors together so a model can represent their joint

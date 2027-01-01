@@ -16,7 +16,7 @@ Objective: explain a Lead or a Segment in an explore or periods run's Report
 - **Segment**: a group of rows analysed on its own, such as one site's orders.
 - **Lead**: a place for qualitative research (visit the site, ask the team), never a
   finding and never a broken model. One kind is a shared gap where all models with
-  Segment tables miss by measurably more than overall. Something there may not be measured.
+  Segment tables miss by measurably more than overall (for yes/no, more than their chances give). Something there may not be measured.
 - **Leaderboard**: models ranked on Validation, the rows used to compare them. Explore
   makes Segment tables for the first five models on each Leaderboard, or all if fewer.
   Each class has its own ranking. A Lead from a shared gap needs at least two models.

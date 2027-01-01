@@ -53,5 +53,7 @@ def test_a_run_at_99_writes_its_level_and_never_95(example_at_99: Written) -> No
     assert ("Every interval here is a 99% interval. Hypothesis tests are judged at 1%."
             in plain)
     # The Methods appendix's guide entries keep their worked examples' own "95%".
-    assert "95%" not in report_checks.text_outside_methods_of(example_at_99.text)
+    # A figure such as 51.95% is no level.
+    assert not re.search(r"(?<![\d.])95%",
+                         report_checks.text_outside_methods_of(example_at_99.text))
     assert "99% interval" in plain

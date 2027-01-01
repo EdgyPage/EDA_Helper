@@ -18,8 +18,8 @@ detail; a wider middle half gives wider bins.
 ## When the Toolbox runs or proposes it
 
 prepare's Report draws a histogram for every number and date column (a date as days since its
-first day), from the bins counted over every row by its transform step, the step that proposes
-transforms for number columns. Each graph's caption names the rule and the width, such as
+first day), from the bins counted over every row by its transform step, the step that shows
+each number column's shape. Each graph's caption names the rule and the width, such as
 "Freedman–Diaconis, 61 bins, each 0.65 wide". It always runs, and changes nothing in the data.
 
 ## What it assumes, and how the Toolbox checks

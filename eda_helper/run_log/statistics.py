@@ -41,8 +41,10 @@ def statistics_of(rows: list[LogRow]) -> pd.DataFrame | None:
     found = {"target": [row.target for row in held]}
     for name in (*action.parameters, *action.may_fill):
         found[name] = [row.parameters.get(name) for row in held]
-    # A set's rows have no fit, and a fit's number stays whole beside them.
-    return pd.DataFrame(found | {"fit": pd.Series(found["fit"], dtype="Int64")})
+    # A set's rows have no fit, and a fit's number stays whole beside them. Only a yes/no Target
+    # names a positive class: pandas 3 would read the others' None as NaN beside its text.
+    return pd.DataFrame(found | {"fit": pd.Series(found["fit"], dtype="Int64"),
+                                 "positive": pd.Series(found["positive"], dtype=object)})
 
 
 def kept_predictions_of(packet: Path, target: str, *, branch: str = "") -> pd.DataFrame:
