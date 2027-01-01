@@ -60,3 +60,7 @@ One Validation part judges every step of the search. On a small table, or where 
 
   ---
 - 2026-12-31, **folds at 5,000 rows are paused** at 58 of 108 tables, for 58's runs. On the 54 that count, folds with the step chosen again are 4.1 behind one Validation part (-12.4 to +2.2), and the median table is level. Three tables whose meter fails carry the loss. None is left out for that.
+- 2027-01-01, **the verdict by the marks: one Validation part stays the judge.** Folds with the step chosen again met two marks of three. At 600 and 1,200 rows they recover 7.2 more (+4.6 to +10.0, 379 tables), with false finds held. At 5,000 rows they had to match, and that isn't shown: -1.2 (-5.9 to +2.6, 100 tables). Computed again by the maintainer.
+  - Four tables carry that shortfall, those whose meter fails only on fresh rows, after every row a search can see. Without them it is +1.2 (-0.4 to +2.9). That was seen after the result, so it isn't a pass.
+  - Folds take about four times the computing, leave only Confirmation unread by the search, and 58's final check would have to be written again for them.
+  - **For the user:** one fresh test at 5,000 rows on new tables, with that plan scored apart by a mark written first, or the judge stays. The ticket is open for that answer alone.

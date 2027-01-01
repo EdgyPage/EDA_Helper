@@ -1,10 +1,26 @@
 # 60 · The deeper joined columns, as one move
 
 Type: research
-Status: open
+Status: resolved
 Blocked by: 53, 59
 
 Design decisions · [D71](../decisions.md#d71---steps-that-come-to-the-same-are-never-made-twice), [D76](../decisions.md#d76---the-search-is-built-from-53s)
+
+## Answer
+
+**Not taken,** by marks written before the run. 1,028 tables, on the branch `claude/research-v07-dp-search-c589e7` at `ca1eeeb4` (section 14.3 of its report, `06-search/deeper/`), computed again by the maintainer.
+
+| Mark | With the move, less without | |
+|---|---|---|
+| 46's rates and products exceed | +1.5 on 82 tables named so (+0.7 to +2.5); the run's own 72 give +1.7 | Met |
+| 01's plans are no worse | -0.12 (-0.28 to -0.01), 138 tables: five lower, none higher | **Not met** |
+| Something beyond a line, where nothing is planted | 5 of 312, and 5 without it | Met |
+| The same, with plain lines | 11 of 288, and 10 without it | **Not met** |
+
+- **Both misses are narrow, and the gain is real on the hard plans:** +1.6 over all 290 (+0.7 to +2.8), with 128 at 95% of the fitted truth in place of 114. Two tables of the failing meter carry part of it: without that family it is +0.9 (+0.5 to +1.3).
+- **Why it slips:** on the five, a joined column was taken where a bend or a Segment was the answer.
+- **It costs** 1.3 to 1.4 times the computing.
+- 07 builds 53's joined columns as they are. A tighter version would be a changed move, with new marks on new tables.
 
 ## Question
 
